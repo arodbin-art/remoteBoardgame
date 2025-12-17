@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Interact.js Card Demo</title>
+  <script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
+
+  <style>
+    body {
+      background: #333;
+      font-family: Arial;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+
+    #toolbar {
+      background: #222;
+      padding: 10px;
+      color: white;
+    }
+
+    #canvas {
+      position: relative;
+      width: 100vw;
+      height: calc(100vh - 50px);
+      background: #444;
+      overflow: hidden;
+    }
+
+    .card {
+      width: 80px;
+      height: 120px;
+      background: #eee;
+      border: 2px solid #999;
+      border-radius: 8px;
+      position: absolute;
+      padding: 5px;
+      box-sizing: border-box;
+      user-select: none;
+      cursor: grab;
+      text-align: center;
+      font-weight: bold;
+      line-height: 120px;
+    }
+
+    .selected {
+      border: 3px solid yellow;
+      box-shadow: 0 0 10px yellow;
+    }
+
+    #output {
+      color: white;
+      padding: 10px;
+    }
+  </style>
+</head>
+
+<body>
+
+  <div id="toolbar">
+    <button onclick="addCard()">Add Card</button>
+    <button onclick="turnIn()">Turn In Selected</button>
+    <span id="output"></span>
+  </div>
+
+  <div id="canvas"></div>
+
+
+  <script>
+    let nextId = 1;
+    let selected = new Set();
+
+    function addCard() {
+      const canvas = document.getElementById("canvas");
+
+      const card = document.createElement("div");
+      const id = nextId++;
+
+      card.classList.add("card");
+      card.innerText = "ID " + id;
+      card.dataset.id = id;
+      card.dataset.x = 100;
+      card.dataset.y = 100;
+
+      card.style.transform = "translate(100px, 100px)";
+
+      // Click to select / deselect
+      card.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (e.shiftKey) {
+          // Multi-select with shift
+          toggleSelect(card);
+        } else {
+          // Normal select (toggle anyway)
+          toggleSelect(card);
+        }
+      });
+
+      canvas.appendChild(card);
+
+      makeDraggable(card);
+    }
+
+    function toggleSelect(card) {
+      const id = card.dataset.id;
+      if (selected.has(id)) {
+        selected.delete(id);
+        card.classList.remove("selected");
+      } else {
+        selected.add(id);
+        card.classList.add("selected");
+      }
+    }
+
+    function makeDraggable(el) {
+      interact(el).draggable({
+        listeners: {
+          move(event) {
+            const target = event.target;
+
+            let x = (parseFloat(target.dataset.x) || 0) + event.dx;
+            let y = (parseFloat(target.dataset.y) || 0) + event.dy;
+
+            target.style.transform = `translate(${x}px, ${y}px)`;
+
+            target.dataset.x = x;
+            target.dataset.y = y;
+          }
+        }
+      });
+    }
+
+    function turnIn() {
+      const arr = Array.from(selected);
+      document.getElementById("output").innerText =
+        "Turn In → [" + arr.join(", ") + "]";
+
+      // Remove selected from UI
+      arr.forEach((id) => {
+        const card = document.querySelector(`.card[data-id='${id}']`);
+        if (card) card.remove();
+      });
+
+      selected.clear();
+    }
+
+  </script>
+
+</body>
+</html>

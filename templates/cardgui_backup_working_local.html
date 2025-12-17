@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Remote Catan – Card Manager</title>
+  <script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
+  <style>
+    body { font-family: sans-serif; margin: 10px; }
+    #controls button { margin-right: 6px; }
+    #canvas { height: 280px; background: #eef6ff; border: 1px solid #666; position: relative; margin-bottom: 10px; }
+    #ordered { height: 120px; background: #f9f9f9; border: 1px solid #666; position: relative; }
+    .label { position: absolute; top: 4px; left: 6px; font-size: 12px; color: #555; }
+    .card { width: 90px; height: 55px; background: #eee; border: 1px solid #333; position: absolute; text-align: center; line-height: 55px; cursor: grab; user-select: none; }
+    .card.selected { background: #ffeb99; border: 2px solid #aa8800; }
+    .seq { position: absolute; top: -8px; left: -8px; width: 22px; height: 22px; background: #3366cc; color: white; font-weight: bold; border-radius: 50%; line-height: 22px; font-size: 12px; }
+    .dev { position: absolute; bottom: 2px; right: 4px; font-size: 11px; color: #666; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+<h3>Remote Catan – Card Manager</h3>
+
+<div id="controls">
+  <button onclick="addCard('wood')">Add Wood</button>
+  <button onclick="addCard('brick')">Add Brick</button>
+  <button onclick="reorder()">Reorder</button>
+  <button onclick="resetAll()">Reset</button>
+  <button onclick="turnIn()">Turn In</button>
+  <button onclick="toggleMode()">Mode: <span id="modeLabel">Variable</span></button>
+</div>
+
+<div id="canvas"><div class="label">Canvas</div></div>
+<div id="ordered"><div class="label">Bottom Row</div></div>
+
+<script>
+const API = "http://localhost:5000/api";
+let selected = new Set();
+let seqMap = {};
+let nextSeq = 65;
+let mode = "variable";
+const CARD_W = 90;
+const GAP = 10;
+
+function assignSeq(id) { if (!seqMap[id]) seqMap[id] = String.fromCharCode(nextSeq++); }
+
+function toggleSelected(id) {
+  selected.has(id) ? selected.delete(id) : selected.add(id);
+  document.querySelectorAll(`.card[data-id="${id}"]`).forEach(el =>
+    el.classList.toggle("selected", selected.has(id))
+  );
+}
+
+async function apiPost(path, body) {
+  const r = await fetch(API + path, {
+    method: "POST",
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  return r.json();
+}
+
+async function addCard(type) {
+  await apiPost("/add_card", { type });
+  refresh(true);
+}
+
+async function refresh(force=false) {
+  const r = await fetch(API + "/state");
+  const data = await r.json();
+  data.cards.forEach(c => assignSeq(c.id));
+  render(data.cards);
+}
+
+function buildCard(card) {
+  const el = document.createElement("div");
+  el.className = "card";
+  el.dataset.id = card.id;
+  el.textContent = card.type;
+
+  const s = document.createElement("div");
+  s.className = "seq";
+  s.textContent = card.stack_index;
+  el.appendChild(s);
+
+  const d = document.createElement("div");
+  d.className = "dev";
+  d.textContent = seqMap[card.id];
+  el.appendChild(d);
+
+  if (selected.has(card.id)) el.classList.add("selected");
+  el.onclick = e => { e.stopPropagation(); toggleSelected(card.id); };
+
+  interact(el).draggable({
+    listeners: {
+      move(e) {
+        el.style.left = (parseFloat(el.style.left)||0)+e.dx+"px";
+        el.style.top  = (parseFloat(el.style.top)||0)+e.dy+"px";
+      },
+      end(e) {
+        const rect = canvas.getBoundingClientRect();
+        apiPost("/update_position", {
+          id: card.id,
+          x: e.clientX - rect.left - CARD_W/2,
+          y: e.clientY - rect.top - 30
+        }).then(() => refresh());
+      }
+    }
+  });
+
+  return el;
+}
+
+function render(cards) {
+  canvas.innerHTML = '<div class="label">Canvas</div>';
+  ordered.innerHTML = '<div class="label">Bottom Row</div>';
+
+  const available = cards.filter(c => c.x === null && c.y === null);
+
+  available.forEach((c,i)=>{
+    const el = buildCard(c);
+    ordered.appendChild(el);
+    el.style.left = 20 + i*(CARD_W+GAP) + "px";
+    el.style.top = "40px";
+  });
+
+  cards.filter(c=>c.x!==null&&c.y!==null).forEach(c=>{
+    const el = buildCard(c);
+    canvas.appendChild(el);
+    el.style.left = c.x + "px";
+    el.style.top = c.y + "px";
+  });
+}
+
+async function reorder() {
+  await apiPost("/reorder_stack");
+  refresh(true);
+}
+
+async function resetAll() {
+  if (!confirm("Reset everything?")) return;
+  await apiPost("/reset");
+  selected.clear();
+  seqMap = {};
+  nextSeq = 65;
+  refresh(true);
+}
+
+async function turnIn() {
+  if (!selected.size) return;
+  await apiPost("/turn_in", { ids: [...selected], renumber: mode==="variable" });
+  selected.clear();
+  refresh(true);
+}
+
+function toggleMode() {
+  mode = mode==="variable" ? "fixed" : "variable";
+  document.getElementById("modeLabel").textContent = mode.charAt(0).toUpperCase()+mode.slice(1);
+}
+refresh();
+</script>
+</body>
+</html>

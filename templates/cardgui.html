@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Remote Catan – Card Manager</title>
+<script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
+
+<style>
+body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:30px; }
+#meta { font-size:12px; margin-bottom:8px; }
+#controls button { margin-right:6px; margin-bottom:6px; }
+
+#canvas {
+  height:260px;
+  background:#eef6ff;
+  border:1px solid #666;
+  position:relative;
+  margin-bottom:10px;
+}
+
+#bottom {
+  height:120px;
+  background:#f9f9f9;
+  border:1px solid #666;
+  position:relative;
+  overflow-x:auto;
+}
+
+#bottomRail { position:relative; height:100%; }
+
+.label {
+  position:absolute;
+  top:4px;
+  left:6px;
+  font-size:12px;
+  pointer-events:none;
+}
+
+.card {
+  width:90px;
+  height:60px;
+  background:#eee;
+  border:1px solid #333;
+  position:absolute;
+  text-align:center;
+  line-height:60px;
+  cursor:grab;
+  user-select:none;
+  touch-action:none;
+  will-change:transform;
+}
+
+.card.dragging {
+  z-index:1000;
+  pointer-events:none;
+}
+
+.selected { background:#ffeb99; border:2px solid #aa8800; }
+
+.slot {
+  position:absolute;
+  top:-8px; left:-8px;
+  width:22px; height:22px;
+  background:#3366cc;
+  color:white;
+  border-radius:50%;
+  line-height:22px;
+  font-size:12px;
+  font-weight:bold;
+}
+
+#footer {
+  position:fixed;
+  bottom:0; left:0; right:0;
+  height:22px;
+  padding:2px 8px;
+  font-size:11px;
+  background:#eaeaea;
+  border-top:1px solid #bbb;
+  display:flex;
+  justify-content:space-between;
+}
+</style>
+</head>
+
+<body>
+
+<div id="meta">
+  Backend v<span id="ver"></span> |
+  Build <span id="build"></span> |
+  Mode <span id="mode"></span>
+</div>
+
+<div id="controls">
+  <button onclick="add('wood')">Wood</button>
+  <button onclick="add('brick')">Brick</button>
+  <button onclick="add('sheep')">Sheep</button>
+  <button onclick="add('wheat')">Wheat</button>
+  <button onclick="add('ore')">Ore</button>
+  <button onclick="turnIn()">Turn In</button>
+  <button onclick="toggleMode()">Toggle Mode</button>
+</div>
+
+<div id="canvas"><div class="label">Canvas</div></div>
+<div id="bottom"><div class="label">Bottom Row</div><div id="bottomRail"></div></div>
+
+<div id="footer">
+  GUI v<span id="guiVer"></span> | Build <span id="guiBuild"></span>
+</div>
+
+<script>
+const API="/api";
+const CARD_W=90, GAP=10;
+const isTouch = window.matchMedia("(pointer: coarse)").matches;
+
+let selected=new Set(), currentMode="fixed";
+const canvas=document.getElementById("canvas");
+const bottomRail=document.getElementById("bottomRail");
+
+async function refresh(){
+  const d=await (await fetch(API+"/state")).json();
+  ver.textContent=d.version;
+  build.textContent=d.build_id;
+  mode.textContent=d.mode;
+  currentMode=d.mode;
+  render(d.cards);
+}
+
+function render(cards){
+  canvas.innerHTML='<div class="label">Canvas</div>';
+  bottomRail.innerHTML='';
+
+  const bottom=cards.filter(c=>c.x==null);
+  const top=cards.filter(c=>c.x!=null);
+
+  bottom.forEach((c,i)=>{
+    const el=buildCard(c);
+    bottomRail.appendChild(el);
+    const idx=currentMode==="fixed"?c.stack_index:i;
+    el.style.left=20+idx*(CARD_W+GAP)+"px";
+    el.style.top="40px";
+  });
+
+  top.forEach(c=>{
+    const el=buildCard(c);
+    canvas.appendChild(el);
+    el.style.left=c.x+"px";
+    el.style.top=c.y+"px";
+  });
+}
+
+function buildCard(card){
+  const el=document.createElement("div");
+  el.className="card";
+  el.textContent=card.type;
+
+  const s=document.createElement("div");
+  s.className="slot"; s.textContent=card.stack_index;
+  el.appendChild(s);
+
+  if(selected.has(card.id)) el.classList.add("selected");
+
+  el.onclick=e=>{
+    if(el.classList.contains("dragging")) return;
+    selected.has(card.id)?selected.delete(card.id):selected.add(card.id);
+    refresh();
+  };
+
+  let dx=0, dy=0, startX=0, startY=0;
+
+  interact(el).draggable({
+    inertia:isTouch,
+    listeners:{
+      start(e){
+        el.classList.add("dragging");
+        const r = el.getBoundingClientRect();
+        startX = r.left;
+        startY = r.top;
+        dx = dy = 0;
+        el.style.position="fixed";
+        el.style.left = startX+"px";
+        el.style.top  = startY+"px";
+      },
+      move(e){
+        dx+=e.dx; dy+=e.dy;
+        el.style.transform=`translate(${dx}px,${dy}px)`;
+      },
+      end(e){
+        el.classList.remove("dragging");
+        el.style.transform="none";
+        el.style.position="absolute";
+
+        const r=canvas.getBoundingClientRect();
+        const inside=e.clientX>r.left&&e.clientX<r.right&&e.clientY>r.top&&e.clientY<r.bottom;
+
+        fetch(API+"/update_position",{
+          method:"POST",
+          headers:{ "Content-Type":"application/json" },
+          body:JSON.stringify(
+            inside
+              ? { id:card.id, x:e.clientX-r.left-CARD_W/2, y:e.clientY-r.top-30 }
+              : { id:card.id, x:null, y:null }
+          )
+        }).then(refresh);
+      }
+    }
+  });
+
+  return el;
+}
+
+async function add(t){ await fetch(API+"/add_card",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({type:t})}); refresh(); }
+async function turnIn(){ if(!selected.size) return; await fetch(API+"/turn_in",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})}); selected.clear(); refresh(); }
+async function toggleMode(){ await fetch(API+"/set_mode",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:currentMode==="fixed"?"variable":"fixed"})}); refresh(); }
+
+refresh();
+</script>
+
+<script>
+guiVer.textContent="1.2.7A";
+guiBuild.textContent="2025-12-15.0910";
+</script>
+
+</body>
+</html>
