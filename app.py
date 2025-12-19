@@ -7,8 +7,8 @@ CORS(app)
 # ======================
 # BUILD INFO
 # ======================
-APP_VERSION = "1.2.5A"
-BUILD_ID = "2025-12-15.0745"
+APP_VERSION = "1.2.6"
+BUILD_ID = "2025-12-18.2320"
 
 # ======================
 # STATE
@@ -61,6 +61,7 @@ def state():
 @app.route("/api/set_mode", methods=["POST"])
 def set_mode():
     global mode
+
     data = request.get_json(force=True)
     m = data.get("mode")
 
@@ -76,7 +77,8 @@ def set_mode():
 
 @app.route("/api/add_card", methods=["POST"])
 def add_card():
-    global next_id
+    global next_id, cards
+
     data = request.get_json(force=True)
     card_type = data.get("type")
 
@@ -107,9 +109,8 @@ def update_position():
     if cid not in cards:
         return jsonify({"error": "bad id"}), 400
 
-    # Allow null to mean "unplaced" (back to bottom row)
-    x = data.get("x", None)
-    y = data.get("y", None)
+    x = data.get("x")
+    y = data.get("y")
 
     if x is None or y is None:
         cards[cid]["x"] = None
@@ -138,9 +139,11 @@ def turn_in():
 @app.route("/api/reset", methods=["POST"])
 def reset():
     global cards, next_id, mode
+
     cards = {}
     next_id = 1
     mode = "fixed"
+
     return jsonify(serialize())
 
 
