@@ -1,14 +1,43 @@
 from flask import Flask, request, jsonify, render_template
 from flask_cors import CORS
+import subprocess
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
+import os
 
 app = Flask(__name__)
 CORS(app)
 
 # ======================
-# BUILD INFO
+# ENV / MODE
 # ======================
-APP_VERSION = "1.2.6"
-BUILD_ID = "2025-12-18.2320"
+DEV_MODE = os.getenv("DEV_MODE", "false").lower() == "true"
+FORCE_VERSION_BUMP = os.getenv("FORCE_VERSION_BUMP", "false").lower() == "true"
+
+# ======================
+# BUILD / VERSION INFO
+# ======================
+def git_version():
+    try:
+        return subprocess.check_output(
+            ["git", "describe", "--tags", "--dirty", "--always"],
+            stderr=subprocess.DEVNULL
+        ).decode().strip()
+    except Exception:
+        return "dev"
+
+def build_time():
+    try:
+        eastern = ZoneInfo("America/New_York")
+    except Exception:
+        # Fallback to fixed-offset Eastern if tzdata is missing.
+        eastern = timezone(timedelta(hours=-5), name="ET")
+    return datetime.now(eastern).strftime("%Y-%m-%d %H:%M %Z")
+
+APP_VERSION = git_version()
+if FORCE_VERSION_BUMP:
+    APP_VERSION = f"{APP_VERSION}-{int(datetime.now(timezone.utc).timestamp())}"
+BUILD_ID = build_time()
 
 # ======================
 # STATE
@@ -16,7 +45,6 @@ BUILD_ID = "2025-12-18.2320"
 cards = {}
 next_id = 1
 mode = "fixed"  # fixed | variable
-
 
 # ======================
 # HELPERS
@@ -28,40 +56,39 @@ def first_free_slot():
         i += 1
     return i
 
-
 def compact_variable_indices():
     ordered = sorted(cards.values(), key=lambda c: c["stack_index"])
     for i, c in enumerate(ordered):
         c["stack_index"] = i
-
 
 def serialize():
     ordered = sorted(cards.values(), key=lambda c: c["stack_index"])
     return {
         "cards": ordered,
         "mode": mode,
-        "version": APP_VERSION,
-        "build_id": BUILD_ID
+        "version": APP_VERSION ,
+        "build_id": BUILD_ID,
+        "dev_mode": DEV_MODE
     }
 
-
 # ======================
-# ROUTES
+# ROUTES x
 # ======================
 @app.route("/")
 def index():
-    return render_template("cardgui.html")
-
+    return render_template(
+        "cardgui.html",
+        gui_version=APP_VERSION,
+        gui_build_id=BUILD_ID,
+    )
 
 @app.route("/api/state")
 def state():
     return jsonify(serialize())
 
-
 @app.route("/api/set_mode", methods=["POST"])
 def set_mode():
     global mode
-
     data = request.get_json(force=True)
     m = data.get("mode")
 
@@ -74,11 +101,9 @@ def set_mode():
 
     return jsonify(serialize())
 
-
 @app.route("/api/add_card", methods=["POST"])
 def add_card():
-    global next_id, cards
-
+    global next_id
     data = request.get_json(force=True)
     card_type = data.get("type")
 
@@ -100,7 +125,6 @@ def add_card():
 
     return jsonify(serialize())
 
-
 @app.route("/api/update_position", methods=["POST"])
 def update_position():
     data = request.get_json(force=True)
@@ -121,7 +145,6 @@ def update_position():
 
     return jsonify(serialize())
 
-
 @app.route("/api/turn_in", methods=["POST"])
 def turn_in():
     data = request.get_json(force=True)
@@ -135,22 +158,21 @@ def turn_in():
 
     return jsonify(serialize())
 
-
 @app.route("/api/reset", methods=["POST"])
 def reset():
     global cards, next_id, mode
-
     cards = {}
     next_id = 1
     mode = "fixed"
-
     return jsonify(serialize())
-
 
 @app.route("/favicon.ico")
 def favicon():
     return "", 204
 
-
 if __name__ == "__main__":
-    app.run(port=5000, debug=True)
+    app.run(
+        port=5000,
+        debug=DEV_MODE,
+        use_reloader=False
+    )
