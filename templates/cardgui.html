@@ -86,7 +86,6 @@
   <body>
 
   <div id="meta">
-   
     Mode <span id="mode"></span>
   </div>
 
@@ -170,10 +169,12 @@
   let selected=new Set(), currentMode="fixed";
   const canvas=document.getElementById("canvas");
   const bottomRail=document.getElementById("bottomRail");
+  const modeEl=document.getElementById("mode");
 
 async function refresh(){
   const d = await (await fetch(API + "/state")).json();
   currentMode = d.mode;
+  modeEl.textContent = d.mode;
   render(d.cards);
 
   checkBackendVersion(d);
