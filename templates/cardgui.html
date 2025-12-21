@@ -105,7 +105,7 @@
   #turnin-list { margin-top:6px; max-height:140px; overflow:auto; }
   #turnin-message { margin-top:6px; display:none; }
   #turnin-message span { font-weight:bold; color:#c0392b; }
-  #turnin-log { margin-top:6px; background:#fff; border:1px solid #ddd; padding:4px 6px; max-height:140px; overflow:auto; font-size:11px; }
+  #turnin-log { margin-top:6px; background:rgba(255,227,196,0.6); border:1px solid #c0791a; padding:4px 6px; max-height:140px; overflow:auto; font-size:11px; font-style:italic; color:#9b3f16; }
   #turnin-log ul { margin:4px 0 0 14px; padding:0; }
   #turnin-log li { margin-bottom:2px; }
 
@@ -145,6 +145,11 @@
     <span><span id="turnin-count">0</span> card(s) awaiting approval</span>
     <span id="turnin-status"></span>
     <div id="turnin-list"></div>
+    <div id="turnin-actions" style="display:flex; align-items:center; gap:6px; margin-top:6px;">
+      <button id="cancel-btn" onclick="cancelPending()" style="display:none; background:#fdf1e0; color:#9b3f16; border:1px solid #c0791a;">Cancel Pending</button>
+      <button id="turnin-update-btn" onclick="submitTurnIn(true)" style="display:none; background:#fdf1e0; color:#9b3f16; border:1px solid #c0791a;">Update</button>
+      <div style="flex:1;"></div>
+    </div>
     <div id="turnin-message">
       <span id="turnin-msg-text"></span>
       <button onclick="clearTurninMessage()">OK</button>
@@ -152,10 +157,6 @@
     <div id="turnin-log">
       <strong>Log</strong>
       <ul id="turnin-log-entries"></ul>
-    </div>
-  <div id="turnin-actions">
-      <button onclick="cancelPending()">Cancel Pending</button>
-      <button onclick="submitTurnIn(true)">Update</button>
     </div>
   </div>
 
@@ -234,6 +235,8 @@
   const turninMsgBox=document.getElementById("turnin-message");
   const turninLog=document.getElementById("turnin-log-entries");
   let lastPendingIds=[];
+  const updateBtn = document.getElementById("turnin-update-btn");
+  const cancelBtn = document.getElementById("cancel-btn");
   const cardImages = {
     wood: "/static/wood.png",
     brick: "/static/brick.png",
@@ -253,11 +256,11 @@
     ore: "/static/thumb_ore.png"
   };
 
-async function refresh(){
-  const d = await (await fetch(API + "/state")).json();
-  currentMode = d.mode;
-  const pending = d.cards.filter(c => c.pending);
-  updatePendingPanel(pending);
+  async function refresh(){
+    const d = await (await fetch(API + "/state")).json();
+    currentMode = d.mode;
+    const pending = d.cards.filter(c => c.pending);
+    updatePendingPanel(pending);
   modeEl.textContent = d.mode;
   render(d.cards);
 
@@ -381,6 +384,12 @@ async function refresh(){
     const anyRejected = pendingCards.some(c => c.rejected);
     statusEl.textContent = pendingCards.length ? (anyRejected ? "REVIEW (REJECTED)" : "PENDING") : "No pending cards";
     statusEl.style.color = anyRejected ? "#c0392b" : "#333";
+    if(updateBtn){
+      updateBtn.style.display = pendingCards.length ? "inline-block" : "none";
+    }
+    if(cancelBtn){
+      cancelBtn.style.display = pendingCards.length ? "inline-block" : "none";
+    }
     if(listEl){
       const grouped = pendingCards.reduce((acc,c)=>{
         if(!acc[c.type]) acc[c.type] = {count:0, rejected:0};
@@ -392,10 +401,10 @@ async function refresh(){
         const thumb = thumbImages[type] || `/static/thumb_${type}.png`;
         const rejectedText = count.rejected ? ` (rejected ${count.rejected})` : "";
         return `<div style="display:flex;align-items:center;gap:6px;">`+
-               `<img src="${thumb}" alt="${type}" width="30" height="47" style="border:1px solid #ccc;">`+
-               `<span>${type} x ${count.count}${rejectedText}</span>`+
-               `<button onclick="removeOne('${type}')" style="margin-left:6px;">Remove 1</button>`+
-               `</div>`;
+                `<img src="${thumb}" alt="${type}" width="30" height="47" style="border:1px solid #ccc;">`+
+                `<span>${type} x ${count.count}${rejectedText}</span>`+
+                `<button onclick="removeOne('${type}')" style="margin-left:6px; background:none; color:#9b3f16; border:1px solid #c0791a; padding:2px 6px;">-1</button>`+
+                `</div>`;
       }).join("");
     }
 
@@ -432,8 +441,11 @@ async function refresh(){
       return;
     }
     await fetch(API+"/turn_in",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:idsToSend})});
-    const breakdown = summarizeCards(d.cards.filter(c=>idsToSend.includes(c.id)));
+    const afterState = await (await fetch(API + "/state")).json();
+    const pendingNow = afterState.cards.filter(c=>c.pending);
+    const breakdown = summarizeCards(pendingNow);
     logTurnin(`Submitted ${idsToSend.length} card(s): ${breakdown}`);
+    if(updateBtn) updateBtn.style.display = "none";
     selected.clear();
     refresh();
   }
