@@ -102,6 +102,12 @@
   #turnin-count { font-weight:bold; }
   #turnin-status { font-weight:bold; }
   #turnin-actions button { margin-right:6px; }
+  #turnin-list { margin-top:6px; }
+  #turnin-message { margin-top:6px; display:none; }
+  #turnin-message span { font-weight:bold; color:#c0392b; }
+  #turnin-log { margin-top:6px; background:#fff; border:1px solid #ddd; padding:4px 6px; max-height:120px; overflow:auto; font-size:11px; }
+  #turnin-log ul { margin:4px 0 0 14px; padding:0; }
+  #turnin-log li { margin-bottom:2px; }
 
   #footer {
     position:fixed;
@@ -139,6 +145,14 @@
     <span><span id="turnin-count">0</span> card(s) awaiting approval</span>
     <span id="turnin-status"></span>
     <div id="turnin-list"></div>
+    <div id="turnin-message">
+      <span id="turnin-msg-text"></span>
+      <button onclick="clearTurninMessage()">OK</button>
+    </div>
+    <div id="turnin-log">
+      <strong>Log</strong>
+      <ul id="turnin-log-entries"></ul>
+    </div>
     <div id="turnin-actions">
       <button onclick="cancelPending()">Cancel Pending</button>
     </div>
@@ -215,6 +229,10 @@
   const canvas=document.getElementById("canvas");
   const bottomRail=document.getElementById("bottomRail");
   const modeEl=document.getElementById("mode");
+  const turninMsg=document.getElementById("turnin-msg-text");
+  const turninMsgBox=document.getElementById("turnin-message");
+  const turninLog=document.getElementById("turnin-log-entries");
+  let turninLogEntries=[];
   const cardImages = {
     wood: "/static/wood.png",
     brick: "/static/brick.png",
@@ -350,7 +368,9 @@ async function refresh(){
     const statusEl = document.getElementById("turnin-status");
     const listEl = document.getElementById("turnin-list");
     if(!panel || !countEl || !statusEl) return;
-    if(!pendingCards.length){
+    const hasMsg = turninMsgBox && turninMsgBox.style.display !== "none" && turninMsg && turninMsg.textContent;
+    const hasLog = turninLog && turninLog.children.length;
+    if(!pendingCards.length && !hasMsg && !hasLog){
       panel.style.display = "none";
       if(listEl) listEl.innerHTML = "";
       return;
@@ -358,7 +378,7 @@ async function refresh(){
     panel.style.display = "flex";
     countEl.textContent = pendingCards.length;
     const anyRejected = pendingCards.some(c => c.rejected);
-    statusEl.textContent = anyRejected ? "REVIEW (REJECTED)" : "PENDING";
+    statusEl.textContent = pendingCards.length ? (anyRejected ? "REVIEW (REJECTED)" : "PENDING") : "No pending cards";
     statusEl.style.color = anyRejected ? "#c0392b" : "#333";
     if(listEl){
       const grouped = pendingCards.reduce((acc,c)=>{
@@ -382,14 +402,21 @@ async function refresh(){
   async function cancelPending(){
     const d = await (await fetch(API + "/state")).json();
     const pendingIds = d.cards.filter(c=>c.pending).map(c=>c.id);
-    if(!pendingIds.length) return;
+    if(!pendingIds.length) {
+      setTurninMessage("Cannot cancel - cards already accepted.");
+      logTurnin("Cancel requested but no pending cards (already accepted).");
+      updatePendingPanel([]);
+      return;
+    }
     await fetch(API+"/turn_in_cancel",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:pendingIds})});
+    logTurnin(`Cancelled ${pendingIds.length} pending card(s).`);
     refresh();
   }
 
   async function submitTurnIn(){
     if(!selected.size) return;
     await fetch(API+"/turn_in",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})});
+    logTurnin(`Submitted ${selected.size} card(s) for approval.`);
     selected.clear();
     refresh();
   }
@@ -399,7 +426,28 @@ async function refresh(){
     const target = d.cards.find(c=>c.pending && c.type===type);
     if(!target) return;
     await fetch(API+"/turn_in_cancel",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[target.id]})});
+    logTurnin(`Removed 1 ${type} from pending.`);
     refresh();
+  }
+
+  function logTurnin(msg){
+    if(!turninLog) return;
+    const ts = new Date().toLocaleTimeString();
+    const li = document.createElement("li");
+    li.textContent = `[${ts}] ${msg}`;
+    turninLog.appendChild(li);
+    turninLog.scrollTop = turninLog.scrollHeight;
+  }
+
+  function setTurninMessage(msg){
+    if(!turninMsgBox || !turninMsg) return;
+    turninMsg.textContent = msg;
+    turninMsgBox.style.display = msg ? "block" : "none";
+  }
+
+  function clearTurninMessage(){
+    setTurninMessage("");
+    updatePendingPanel([]);
   }
 
   refresh();
