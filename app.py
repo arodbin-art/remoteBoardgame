@@ -27,12 +27,12 @@ def git_version():
         return "dev"
 
 def build_time():
+    # Use the server's local timezone (works without tzdata on Windows); fall back to UTC.
     try:
-        eastern = ZoneInfo("America/New_York")
+        local = datetime.now().astimezone()
+        return local.strftime("%Y-%m-%d %H:%M %Z")
     except Exception:
-        # Fallback to fixed-offset Eastern if tzdata is missing.
-        eastern = timezone(timedelta(hours=-5), name="ET")
-    return datetime.now(eastern).strftime("%Y-%m-%d %H:%M %Z")
+        return datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
 
 APP_VERSION = git_version()
 if FORCE_VERSION_BUMP:
@@ -171,6 +171,10 @@ def turn_in():
     data = request.get_json(force=True)
     ids = set(data.get("ids", []))
 
+    # Reset rejection flags when a new turn-in occurs
+    for c in cards.values():
+        c["rejected"] = False
+
     for cid in ids:
         card = cards.get(cid)
         if not card:
@@ -234,6 +238,7 @@ def turn_in_reject():
         if not card:
             continue
         card["rejected"] = True
+        card["pending"] = True
     return jsonify(serialize())
 
 @app.route("/api/reset", methods=["POST"])

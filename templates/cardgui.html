@@ -219,14 +219,18 @@
     wood: "/static/wood.png",
     brick: "/static/brick.png",
     grain: "/static/grain.png",
+    wheat: "/static/grain.png",
     wool: "/static/wool.png",
+    sheep: "/static/wool.png",
     ore: "/static/ore.png"
   };
   const thumbImages = {
     wood: "/static/thumb_wood.png",
     brick: "/static/thumb_brick.png",
     grain: "/static/thumb_grain.png",
+    wheat: "/static/thumb_grain.png",
     wool: "/static/thumb_wool.png",
+    sheep: "/static/thumb_wool.png",
     ore: "/static/thumb_ore.png"
   };
 
@@ -358,14 +362,18 @@ async function refresh(){
     statusEl.style.color = anyRejected ? "#c0392b" : "#333";
     if(listEl){
       const grouped = pendingCards.reduce((acc,c)=>{
-        acc[c.type] = (acc[c.type]||0)+1;
+        if(!acc[c.type]) acc[c.type] = {count:0, rejected:0};
+        acc[c.type].count += 1;
+        if(c.rejected) acc[c.type].rejected += 1;
         return acc;
       },{});
       listEl.innerHTML = Object.entries(grouped).map(([type,count])=>{
         const thumb = thumbImages[type] || `/static/thumb_${type}.png`;
+        const rejectedText = count.rejected ? ` (rejected ${count.rejected})` : "";
         return `<div style="display:flex;align-items:center;gap:6px;">`+
                `<img src="${thumb}" alt="${type}" width="30" height="47" style="border:1px solid #ccc;">`+
-               `<span>${type} x ${count}</span>`+
+               `<span>${type} x ${count.count}${rejectedText}</span>`+
+               `<button onclick="removeOne('${type}')" style="margin-left:6px;">Remove 1</button>`+
                `</div>`;
       }).join("");
     }
@@ -383,6 +391,14 @@ async function refresh(){
     if(!selected.size) return;
     await fetch(API+"/turn_in",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})});
     selected.clear();
+    refresh();
+  }
+
+  async function removeOne(type){
+    const d = await (await fetch(API + "/state")).json();
+    const target = d.cards.find(c=>c.pending && c.type===type);
+    if(!target) return;
+    await fetch(API+"/turn_in_cancel",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[target.id]})});
     refresh();
   }
 
