@@ -11,7 +11,7 @@
   #controls button { margin-right:6px; margin-bottom:6px; }
 
   #canvas {
-    height:260px;
+    height:320px;
     background:#eef6ff;
     border:1px solid #666;
     position:relative;
@@ -19,7 +19,7 @@
   }
 
   #bottom {
-    height:120px;
+    height:200px;
     background:#f9f9f9;
     border:1px solid #666;
     position:relative;
@@ -37,17 +37,22 @@
   }
 
   .card {
-    width:90px;
-    height:60px;
-    background:#eee;
+    width:110px;
+    height:160px;
+    background:#e5e5e5;
+    background-size:cover;
+    background-repeat:no-repeat;
+    background-position:center;
     border:1px solid #333;
+    border-radius:8px;
     position:absolute;
-    text-align:center;
-    line-height:60px;
     cursor:grab;
     user-select:none;
     touch-action:none;
     will-change:transform;
+    box-shadow:0 3px 8px rgba(0,0,0,0.25);
+    overflow:hidden;
+    transition:transform 0.1s ease;
   }
 
   .card.dragging {
@@ -55,11 +60,11 @@
     pointer-events:none;
   }
 
-  .selected { background:#ffeb99; border:2px solid #aa8800; }
+  .selected { outline:3px solid #aa8800; outline-offset:-3px; }
 
   .slot {
     position:absolute;
-    top:-8px; left:-8px;
+    top:6px; left:6px;
     width:22px; height:22px;
     background:#3366cc;
     color:white;
@@ -67,6 +72,19 @@
     line-height:22px;
     font-size:12px;
     font-weight:bold;
+  }
+
+  .card-label {
+    position:absolute;
+    bottom:6px;
+    left:0; right:0;
+    text-align:center;
+    font-weight:bold;
+    font-size:14px;
+    color:#1f1f1f;
+    text-shadow:0 1px 2px rgba(255,255,255,0.85);
+    background:rgba(255,255,255,0.7);
+    padding:2px 0;
   }
 
   #footer {
@@ -170,6 +188,15 @@
   const canvas=document.getElementById("canvas");
   const bottomRail=document.getElementById("bottomRail");
   const modeEl=document.getElementById("mode");
+  const cardImages = {
+    wood: "/static/wood.png",
+    brick: "/static/brick.png",
+    wheat: "/static/grain.png",
+    grain: "/static/grain.png",
+    sheep: "/static/wool.png",
+    wool: "/static/wool.png",
+    ore: "/static/ore.png"
+  };
 
 async function refresh(){
   const d = await (await fetch(API + "/state")).json();
@@ -207,11 +234,22 @@ async function refresh(){
   function buildCard(card){
     const el=document.createElement("div");
     el.className="card";
-    el.textContent=card.type;
+    const img = cardImages[card.type] || null;
+    if (img) {
+      el.style.backgroundImage = `url('${img}')`;
+      el.style.backgroundSize = "cover";
+      el.style.backgroundPosition = "center";
+      el.style.backgroundRepeat = "no-repeat";
+    }
 
     const s=document.createElement("div");
     s.className="slot"; s.textContent=card.stack_index;
     el.appendChild(s);
+
+    const label=document.createElement("div");
+    label.className="card-label";
+    label.textContent=card.type;
+    el.appendChild(label);
 
     if(selected.has(card.id)) el.classList.add("selected");
 
