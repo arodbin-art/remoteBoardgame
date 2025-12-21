@@ -177,7 +177,7 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
   const container = document.getElementById("pending-container");
   const summary = document.getElementById("summary");
   const logEntries = document.getElementById("log-entries");
-  let lastPendingIds = [];
+  let lastPendingSig = "";
   const cardImages = {
     wood: "/static/wood.png",
     brick: "/static/brick.png",
@@ -221,6 +221,14 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     });
   }
 
+  function summarizeCards(cards){
+    const grouped = cards.reduce((acc,c)=>{
+      acc[c.type] = (acc[c.type]||0)+1;
+      return acc;
+    },{});
+    return Object.entries(grouped).map(([t,c])=>`${t} x ${c}`).join(", ");
+  }
+
   function logEvent(msg){
     if(!logEntries) return;
     const ts = new Date().toLocaleTimeString();
@@ -236,11 +244,15 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     checkBackendVersion(d);
     const pending = d.cards.filter(c=>c.pending);
     renderPending(pending);
-    const pendingIds = pending.map(c=>c.id).sort();
-    const rejectedCount = pending.filter(c=>c.rejected).length;
-    if(pendingIds.join(",") !== lastPendingIds.join(",")){
-      logEvent(`${pending.length} card(s) pending approval${rejectedCount ? `, rejected ${rejectedCount}` : ""}`);
-      lastPendingIds = pendingIds;
+    const sig = JSON.stringify({
+      ids: pending.map(c=>c.id).sort(),
+      rejected: pending.filter(c=>c.rejected).length
+    });
+    if(sig !== lastPendingSig){
+      const breakdown = summarizeCards(pending);
+      const rejectedCount = pending.filter(c=>c.rejected).length;
+      logEvent(`Pending updated: ${pending.length} card(s)${breakdown ? ` (${breakdown})` : ""}${rejectedCount ? `, rejected ${rejectedCount}` : ""}`);
+      lastPendingSig = sig;
     }
   }
 
@@ -248,8 +260,10 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     const d = await (await fetch(API + "/state")).json();
     const pendingIds = d.cards.filter(c=>c.pending).map(c=>c.id);
     if(!pendingIds.length) return;
+    const pendingCards = d.cards.filter(c=>c.pending);
+    const breakdown = summarizeCards(pendingCards);
     await fetch(API+"/turn_in_accept",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:pendingIds})});
-    logEvent(`Accepted ${pendingIds.length} card(s)`);
+    logEvent(`Accepted ${pendingIds.length} card(s)${breakdown ? ` (${breakdown})` : ""}`);
     refreshLocal();
   }
 
@@ -257,8 +271,10 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     const d = await (await fetch(API + "/state")).json();
     const pendingIds = d.cards.filter(c=>c.pending).map(c=>c.id);
     if(!pendingIds.length) return;
+    const pendingCards = d.cards.filter(c=>c.pending);
+    const breakdown = summarizeCards(pendingCards);
     await fetch(API+"/turn_in_reject",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:pendingIds})});
-    logEvent(`Rejected ${pendingIds.length} card(s)`);
+    logEvent(`Rejected ${pendingIds.length} card(s)${breakdown ? ` (${breakdown})` : ""}`);
     refreshLocal();
   }
 

@@ -102,10 +102,10 @@
   #turnin-count { font-weight:bold; }
   #turnin-status { font-weight:bold; }
   #turnin-actions button { margin-right:6px; }
-  #turnin-list { margin-top:6px; }
+  #turnin-list { margin-top:6px; max-height:140px; overflow:auto; }
   #turnin-message { margin-top:6px; display:none; }
   #turnin-message span { font-weight:bold; color:#c0392b; }
-  #turnin-log { margin-top:6px; background:#fff; border:1px solid #ddd; padding:4px 6px; max-height:120px; overflow:auto; font-size:11px; }
+  #turnin-log { margin-top:6px; background:#fff; border:1px solid #ddd; padding:4px 6px; max-height:140px; overflow:auto; font-size:11px; }
   #turnin-log ul { margin:4px 0 0 14px; padding:0; }
   #turnin-log li { margin-bottom:2px; }
 
@@ -153,8 +153,9 @@
       <strong>Log</strong>
       <ul id="turnin-log-entries"></ul>
     </div>
-    <div id="turnin-actions">
+  <div id="turnin-actions">
       <button onclick="cancelPending()">Cancel Pending</button>
+      <button onclick="submitTurnIn(true)">Update</button>
     </div>
   </div>
 
@@ -232,7 +233,7 @@
   const turninMsg=document.getElementById("turnin-msg-text");
   const turninMsgBox=document.getElementById("turnin-message");
   const turninLog=document.getElementById("turnin-log-entries");
-  let turninLogEntries=[];
+  let lastPendingIds=[];
   const cardImages = {
     wood: "/static/wood.png",
     brick: "/static/brick.png",
@@ -397,6 +398,14 @@ async function refresh(){
                `</div>`;
       }).join("");
     }
+
+    // Log changes in pending set
+    const idsNow = pendingCards.map(c=>c.id).sort();
+    if(idsNow.join(",") !== lastPendingIds.join(",")){
+      const breakdown = summarizeCards(pendingCards);
+      logTurnin(`Pending updated: ${pendingCards.length} card(s) ${breakdown}`);
+      lastPendingIds = idsNow;
+    }
   }
 
   async function cancelPending(){
@@ -413,10 +422,18 @@ async function refresh(){
     refresh();
   }
 
-  async function submitTurnIn(){
-    if(!selected.size) return;
-    await fetch(API+"/turn_in",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})});
-    logTurnin(`Submitted ${selected.size} card(s) for approval.`);
+  async function submitTurnIn(forceExisting=false){
+    const d = await (await fetch(API + "/state")).json();
+    const pendingIds = d.cards.filter(c=>c.pending).map(c=>c.id);
+    const newIds = [...selected];
+    const idsToSend = forceExisting ? pendingIds : newIds;
+    if(!idsToSend.length) {
+      setTurninMessage("Cannot submit: no cards selected or pending.");
+      return;
+    }
+    await fetch(API+"/turn_in",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:idsToSend})});
+    const breakdown = summarizeCards(d.cards.filter(c=>idsToSend.includes(c.id)));
+    logTurnin(`Submitted ${idsToSend.length} card(s): ${breakdown}`);
     selected.clear();
     refresh();
   }
@@ -448,6 +465,14 @@ async function refresh(){
   function clearTurninMessage(){
     setTurninMessage("");
     updatePendingPanel([]);
+  }
+
+  function summarizeCards(cards){
+    const grouped = cards.reduce((acc,c)=>{
+      acc[c.type] = (acc[c.type]||0)+1;
+      return acc;
+    },{});
+    return Object.entries(grouped).map(([t,c])=>`${t} x ${c}`).join(", ");
   }
 
   refresh();
