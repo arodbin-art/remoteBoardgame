@@ -60,7 +60,7 @@
     pointer-events:none;
   }
 
-  .selected { outline:3px solid #aa8800; outline-offset:-3px; }
+  .selected { outline:3px solid #c0392b; outline-offset:-3px; }
 
   .slot {
     position:absolute;
@@ -87,6 +87,22 @@
     padding:2px 0;
   }
 
+  #turnin-panel {
+    background:#fff7e6;
+    border:1px solid #c0791a;
+    padding:6px 8px;
+    margin-bottom:10px;
+    display:none;
+    align-items:center;
+    gap:10px;
+    font-size:12px;
+  }
+
+  #turnin-panel strong { color:#c0392b; }
+  #turnin-count { font-weight:bold; }
+  #turnin-status { font-weight:bold; }
+  #turnin-actions button { margin-right:6px; }
+
   #footer {
     position:fixed;
     bottom:0; left:0; right:0;
@@ -109,12 +125,23 @@
 
   <div id="controls">
     <button onclick="add('wood')">Wood</button>
+    <button onclick="add('wool')">Wool</button>
     <button onclick="add('brick')">Brick</button>
-    <button onclick="add('sheep')">Sheep</button>
-    <button onclick="add('wheat')">Wheat</button>
+    <button onclick="add('grain')">Grain</button>
     <button onclick="add('ore')">Ore</button>
     <button onclick="turnIn()">Turn In</button>
     <button onclick="toggleMode()">Toggle Mode</button>
+    <button onclick="refresh()">Refresh</button>
+  </div>
+
+  <div id="turnin-panel">
+    <strong>Turn-in Queue:</strong>
+    <span><span id="turnin-count">0</span> card(s) awaiting approval</span>
+    <span id="turnin-status"></span>
+    <div id="turnin-list"></div>
+    <div id="turnin-actions">
+      <button onclick="cancelPending()">Cancel Pending</button>
+    </div>
   </div>
 
   <div id="canvas"><div class="label">Canvas</div></div>
@@ -181,7 +208,7 @@
 
   <script>
   const API="/api";
-  const CARD_W=90, GAP=10;
+  const CARD_W=110, CARD_H=160, GAP=10;
   const isTouch = window.matchMedia("(pointer: coarse)").matches;
 
   let selected=new Set(), currentMode="fixed";
@@ -191,16 +218,23 @@
   const cardImages = {
     wood: "/static/wood.png",
     brick: "/static/brick.png",
-    wheat: "/static/grain.png",
     grain: "/static/grain.png",
-    sheep: "/static/wool.png",
     wool: "/static/wool.png",
     ore: "/static/ore.png"
+  };
+  const thumbImages = {
+    wood: "/static/thumb_wood.png",
+    brick: "/static/thumb_brick.png",
+    grain: "/static/thumb_grain.png",
+    wool: "/static/thumb_wool.png",
+    ore: "/static/thumb_ore.png"
   };
 
 async function refresh(){
   const d = await (await fetch(API + "/state")).json();
   currentMode = d.mode;
+  const pending = d.cards.filter(c => c.pending);
+  updatePendingPanel(pending);
   modeEl.textContent = d.mode;
   render(d.cards);
 
@@ -212,8 +246,8 @@ async function refresh(){
     canvas.innerHTML='<div class="label">Canvas</div>';
     bottomRail.innerHTML='';
 
-    const bottom=cards.filter(c=>c.x==null);
-    const top=cards.filter(c=>c.x!=null);
+    const bottom=cards.filter(c=>c.x==null && !c.pending);
+    const top=cards.filter(c=>c.x!=null && !c.pending);
 
     bottom.forEach((c,i)=>{
       const el=buildCard(c);
@@ -303,8 +337,54 @@ async function refresh(){
   }
 
   async function add(t){ await fetch(API+"/add_card",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({type:t})}); refresh(); }
-  async function turnIn(){ if(!selected.size) return; await fetch(API+"/turn_in",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})}); selected.clear(); refresh(); }
+  async function turnIn(){ await submitTurnIn(); }
   async function toggleMode(){ await fetch(API+"/set_mode",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:currentMode==="fixed"?"variable":"fixed"})}); refresh(); }
+
+  function updatePendingPanel(pendingCards){
+    const panel = document.getElementById("turnin-panel");
+    const countEl = document.getElementById("turnin-count");
+    const statusEl = document.getElementById("turnin-status");
+    const listEl = document.getElementById("turnin-list");
+    if(!panel || !countEl || !statusEl) return;
+    if(!pendingCards.length){
+      panel.style.display = "none";
+      if(listEl) listEl.innerHTML = "";
+      return;
+    }
+    panel.style.display = "flex";
+    countEl.textContent = pendingCards.length;
+    const anyRejected = pendingCards.some(c => c.rejected);
+    statusEl.textContent = anyRejected ? "REVIEW (REJECTED)" : "PENDING";
+    statusEl.style.color = anyRejected ? "#c0392b" : "#333";
+    if(listEl){
+      const grouped = pendingCards.reduce((acc,c)=>{
+        acc[c.type] = (acc[c.type]||0)+1;
+        return acc;
+      },{});
+      listEl.innerHTML = Object.entries(grouped).map(([type,count])=>{
+        const thumb = thumbImages[type] || `/static/thumb_${type}.png`;
+        return `<div style="display:flex;align-items:center;gap:6px;">`+
+               `<img src="${thumb}" alt="${type}" width="30" height="47" style="border:1px solid #ccc;">`+
+               `<span>${type} x ${count}</span>`+
+               `</div>`;
+      }).join("");
+    }
+  }
+
+  async function cancelPending(){
+    const d = await (await fetch(API + "/state")).json();
+    const pendingIds = d.cards.filter(c=>c.pending).map(c=>c.id);
+    if(!pendingIds.length) return;
+    await fetch(API+"/turn_in_cancel",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:pendingIds})});
+    refresh();
+  }
+
+  async function submitTurnIn(){
+    if(!selected.size) return;
+    await fetch(API+"/turn_in",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[...selected]})});
+    selected.clear();
+    refresh();
+  }
 
   refresh();
   </script>

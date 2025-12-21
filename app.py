@@ -50,14 +50,17 @@ mode = "fixed"  # fixed | variable
 # HELPERS
 # ======================
 def first_free_slot():
-    used = {c["stack_index"] for c in cards.values()}
+    used = {c["stack_index"] for c in cards.values() if not c.get("pending")}
     i = 0
     while i in used:
         i += 1
     return i
 
 def compact_variable_indices():
-    ordered = sorted(cards.values(), key=lambda c: c["stack_index"])
+    ordered = sorted(
+        [c for c in cards.values() if not c.get("pending")],
+        key=lambda c: c["stack_index"]
+    )
     for i, c in enumerate(ordered):
         c["stack_index"] = i
 
@@ -78,6 +81,22 @@ def serialize():
 def index():
     return render_template(
         "cardgui.html",
+        gui_version=APP_VERSION,
+        gui_build_id=BUILD_ID,
+    )
+
+@app.route("/remote")
+def remote():
+    return render_template(
+        "cardgui.html",
+        gui_version=APP_VERSION,
+        gui_build_id=BUILD_ID,
+    )
+
+@app.route("/local")
+def local():
+    return render_template(
+        "localgui.html",
         gui_version=APP_VERSION,
         gui_build_id=BUILD_ID,
     )
@@ -120,7 +139,9 @@ def add_card():
         "type": card_type,
         "stack_index": idx,
         "x": None,
-        "y": None
+        "y": None,
+        "pending": False,
+        "rejected": False,
     }
 
     return jsonify(serialize())
@@ -151,11 +172,68 @@ def turn_in():
     ids = set(data.get("ids", []))
 
     for cid in ids:
-        cards.pop(cid, None)
+        card = cards.get(cid)
+        if not card:
+            continue
+        card["pending"] = True
+        card["rejected"] = False
+        card["x"] = None
+        card["y"] = None
 
     if mode == "variable":
         compact_variable_indices()
 
+    return jsonify(serialize())
+
+
+@app.route("/api/turn_in_cancel", methods=["POST"])
+def turn_in_cancel():
+    data = request.get_json(force=True)
+    ids = set(data.get("ids", []))
+
+    for cid in ids:
+        card = cards.get(cid)
+        if not card:
+            continue
+        card["pending"] = False
+        card["rejected"] = False
+        card["x"] = None
+    # Repack indices after releasing pending cards
+    if mode == "fixed":
+        idx = 0
+        for c in sorted([c for c in cards.values() if not c.get("pending")], key=lambda c: c["id"]):
+            c["stack_index"] = idx
+            idx += 1
+    else:
+        compact_variable_indices()
+    return jsonify(serialize())
+
+
+@app.route("/api/turn_in_accept", methods=["POST"])
+def turn_in_accept():
+    data = request.get_json(force=True)
+    ids = set(data.get("ids", []))
+    if not ids:
+        ids = {c["id"] for c in cards.values() if c.get("pending")}
+
+    for cid in ids:
+        cards.pop(cid, None)
+    if mode == "variable":
+        compact_variable_indices()
+    return jsonify(serialize())
+
+
+@app.route("/api/turn_in_reject", methods=["POST"])
+def turn_in_reject():
+    data = request.get_json(force=True)
+    ids = set(data.get("ids", []))
+    if not ids:
+        ids = {c["id"] for c in cards.values() if c.get("pending")}
+    for cid in ids:
+        card = cards.get(cid)
+        if not card:
+            continue
+        card["rejected"] = True
     return jsonify(serialize())
 
 @app.route("/api/reset", methods=["POST"])
