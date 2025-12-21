@@ -70,6 +70,21 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
   border:2px solid #c0392b;
 }
 
+.card-status {
+  position:absolute;
+  top:6px; right:6px;
+  padding:2px 6px;
+  font-size:11px;
+  font-weight:bold;
+  border-radius:4px;
+  background:rgba(255,255,255,0.85);
+  color:#c0392b;
+}
+
+.card-status.ok {
+  color:#1b8a3a;
+}
+
 #footer {
   position:fixed;
   bottom:0; left:0; right:0;
@@ -81,6 +96,19 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
   display:flex;
   justify-content:space-between;
 }
+
+#log {
+  margin-top:10px;
+  font-size:12px;
+  background:#fff;
+  border:1px solid #ccc;
+  padding:6px 8px;
+  max-height:180px;
+  overflow:auto;
+}
+
+#log ul { padding-left:16px; margin:0; }
+#log li { margin-bottom:4px; }
 </style>
 </head>
 
@@ -100,6 +128,7 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
 
   <div id="pending-container"></div>
   <div id="summary"></div>
+  <div id="log"><strong>Log</strong><ul id="log-entries"></ul></div>
 
   <footer id="footer">
     <span id="env-badge-footer"></span>
@@ -147,6 +176,8 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
   const modeEl = document.getElementById("mode");
   const container = document.getElementById("pending-container");
   const summary = document.getElementById("summary");
+  const logEntries = document.getElementById("log-entries");
+  let lastPendingIds = [];
   const cardImages = {
     wood: "/static/wood.png",
     brick: "/static/brick.png",
@@ -181,8 +212,22 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
       label.textContent=card.type;
       el.appendChild(label);
 
+      const status=document.createElement("div");
+      status.className="card-status " + (card.rejected ? "" : "ok");
+      status.textContent = card.rejected ? "REJECTED" : "TURNED-IN";
+      el.appendChild(status);
+
       container.appendChild(el);
     });
+  }
+
+  function logEvent(msg){
+    if(!logEntries) return;
+    const ts = new Date().toLocaleTimeString();
+    const li = document.createElement("li");
+    li.textContent = `[${ts}] ${msg}`;
+    logEntries.appendChild(li);
+    logEntries.scrollTop = logEntries.scrollHeight;
   }
 
   async function refreshLocal(){
@@ -191,6 +236,12 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     checkBackendVersion(d);
     const pending = d.cards.filter(c=>c.pending);
     renderPending(pending);
+    const pendingIds = pending.map(c=>c.id).sort();
+    const rejectedCount = pending.filter(c=>c.rejected).length;
+    if(pendingIds.join(",") !== lastPendingIds.join(",")){
+      logEvent(`${pending.length} card(s) pending approval${rejectedCount ? `, rejected ${rejectedCount}` : ""}`);
+      lastPendingIds = pendingIds;
+    }
   }
 
   async function acceptAll(){
@@ -198,6 +249,7 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     const pendingIds = d.cards.filter(c=>c.pending).map(c=>c.id);
     if(!pendingIds.length) return;
     await fetch(API+"/turn_in_accept",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:pendingIds})});
+    logEvent(`Accepted ${pendingIds.length} card(s)`);
     refreshLocal();
   }
 
@@ -206,6 +258,7 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     const pendingIds = d.cards.filter(c=>c.pending).map(c=>c.id);
     if(!pendingIds.length) return;
     await fetch(API+"/turn_in_reject",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:pendingIds})});
+    logEvent(`Rejected ${pendingIds.length} card(s)`);
     refreshLocal();
   }
 
