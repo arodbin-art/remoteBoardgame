@@ -6,16 +6,74 @@
   <script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
 
   <style>
-  body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:30px; }
-  #meta { font-size:12px; margin-bottom:8px; }
-  #controls button { margin-right:6px; margin-bottom:6px; }
+  :root { --card-w:70px; --card-h:100px; }
+  @media (min-width:601px){ :root { --card-w:95px; --card-h:140px; } }
+  @media (min-width:1025px){ :root { --card-w:110px; --card-h:160px; } }
+  * { box-sizing:border-box; }
+  body { font-family:sans-serif; margin:0; background:#f5f5f5; padding-bottom:70px; }
+  #meta {
+    position:sticky; top:0; z-index:20;
+    background:#fff; border-bottom:1px solid #ddd;
+    padding:8px; display:flex; align-items:center; justify-content:space-between; gap:8px;
+    font-size:12px;
+  }
+  #meta .left { display:flex; gap:8px; align-items:center; }
+  #sync-dot { width:10px; height:10px; border-radius:50%; background:#aaa; }
+  #sync-dot.live { background:green; }
+  #sync-dot.syncing { background:gray; }
+  #sync-dot.error { background:red; }
+
+  #controls { padding:8px; }
+  #controls .deck-row { display:none; gap:8px; }
+  #controls .deck-row > .deck { flex:1; min-width:0; }
+  #controls .deck { border:1px solid #ccc; padding:6px; background:#fafafa; }
+  #controls .deck h4 { margin:0 0 6px 0; font-size:12px; }
+  #controls .deck .buttons { display:flex; flex-wrap:wrap; gap:6px; }
+  #controls .deck-dropdown { border:1px solid #ccc; padding:6px; background:#fafafa; display:flex; flex-direction:column; gap:4px; flex:1; }
+  #controls .deck-dropdown h4 { margin:0; font-size:12px; }
+  #controls .deck-dropdown select { width:100%; }
+
+  #add-card-mobile { display:block; width:100%; margin-top:6px; }
+  #add-modal { position:fixed; left:0; right:0; bottom:0; background:#fff; border-top:2px solid #999; padding:10px; display:none; z-index:30; max-height:70vh; overflow:auto; }
+  #add-modal h4 { margin:6px 0; }
+  @media (min-width:601px){
+    #controls .deck-row { display:flex; }
+    #add-card-mobile, #add-modal { display:none !important; }
+  }
+
+  #turnin-panel {
+    background:#fff7e6;
+    border:1px solid #c0791a;
+    padding:8px;
+    margin:8px;
+    display:none;
+    font-size:12px;
+    flex-direction:column;
+    gap:6px;
+  }
+  #turnin-panel.collapsed .details { display:none; }
+  #turnin-panel .header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  #turnin-panel strong { color:#c0392b; }
+  #turnin-count { font-weight:bold; }
+  #turnin-status { font-weight:bold; }
+  #turnin-actions button { margin-right:6px; }
+  #turnin-panel .details { display:grid; grid-template-columns: 3fr 2fr; gap:10px; align-items:start; }
+  #turnin-left { min-width:0; }
+  #turnin-right { min-width:0; }
+  #turnin-list { margin-top:6px; max-height:180px; overflow:auto; }
+  #turnin-message { margin-top:6px; display:none; }
+  #turnin-message span { font-weight:bold; color:#c0392b; }
+  #turnin-log { margin-top:6px; background:rgba(255,227,196,0.6); border:1px solid #c0791a; padding:4px 6px; max-height:260px; overflow:auto; font-size:11px; font-style:italic; color:#9b3f16; }
+  #turnin-log ul { margin:4px 0 0 14px; padding:0; }
+  #turnin-log li { margin-bottom:2px; }
 
   #canvas {
-    height:320px;
+    min-height:280px;
     background:#eef6ff;
     border:1px solid #666;
     position:relative;
-    margin-bottom:10px;
+    margin:8px;
+    overflow:auto;
   }
 
   #bottom {
@@ -24,9 +82,11 @@
     border:1px solid #666;
     position:relative;
     overflow-x:auto;
+    overflow-y:hidden;
+    margin:8px;
   }
 
-  #bottomRail { position:relative; height:100%; }
+  #bottomRail { position:relative; height:100%; white-space:nowrap; }
 
   .label {
     position:absolute;
@@ -37,8 +97,8 @@
   }
 
   .card {
-    width:110px;
-    height:160px;
+    width:var(--card-w);
+    height:var(--card-h);
     background:#e5e5e5;
     background-size:cover;
     background-repeat:no-repeat;
@@ -58,9 +118,10 @@
   .card.dragging {
     z-index:1000;
     pointer-events:none;
+    transform:scale(1.05);
   }
 
-  .selected { outline:3px solid #c0392b; outline-offset:-3px; }
+  .selected { outline:3px solid #c0392b; outline-offset:-3px; transform:scale(1.02); }
 
   .slot {
     position:absolute;
@@ -87,51 +148,18 @@
     padding:2px 0;
   }
 
-  #turnin-panel {
-    background:#fff7e6;
-    border:1px solid #c0791a;
-    padding:6px 8px;
-    margin-bottom:10px;
-    display:none;
-    align-items:center;
-    gap:10px;
-    font-size:12px;
-  }
-
-  #turnin-panel strong { color:#c0392b; }
-  #turnin-count { font-weight:bold; }
-  #turnin-status { font-weight:bold; }
-  #turnin-actions button { margin-right:6px; }
-  #turnin-list { margin-top:6px; max-height:140px; overflow:auto; }
-  #turnin-message { margin-top:6px; display:none; }
-  #turnin-message span { font-weight:bold; color:#c0392b; }
-  #turnin-log { margin-top:6px; background:rgba(255,227,196,0.6); border:1px solid #c0791a; padding:4px 6px; max-height:140px; overflow:auto; font-size:11px; font-style:italic; color:#9b3f16; }
-  #turnin-log ul { margin:4px 0 0 14px; padding:0; }
-  #turnin-log li { margin-bottom:2px; }
-
-  .deck {
-    border:1px solid #ccc;
+  #action-bar {
+    position:fixed;
+    bottom:22px;
+    left:0; right:0;
+    background:#fff;
+    border-top:1px solid #ccc;
     padding:6px;
-    margin-bottom:6px;
-    background:#fafafa;
-  }
-  .deck h4 { margin:0 0 6px 0; font-size:12px; }
-  .deck .buttons { display:flex; flex-wrap:wrap; gap:6px; }
-  .deck-row { display:flex; gap:8px; align-items:stretch; }
-  .deck-row > .deck { flex:1; min-width:0; }
-
-  .deck-dropdown {
-    border:1px solid #ccc;
-    padding:6px;
-    margin-top:6px;
-    background:#fafafa;
     display:flex;
-    flex-direction:column;
-    gap:4px;
-    flex:1;
+    gap:6px;
+    z-index:25;
   }
-  .deck-dropdown h4 { margin:0; font-size:12px; }
-  .deck-dropdown select { width:100%; }
+  #action-bar button { flex:1; height:44px; }
 
   #footer {
     position:fixed;
@@ -143,6 +171,7 @@
     border-top:1px solid #bbb;
     display:flex;
     justify-content:space-between;
+    z-index:30;
   }
   </style>
   </head>
@@ -150,42 +179,70 @@
   <body>
 
   <div id="meta">
-    Mode <span id="mode"></span>
+    <div class="left">
+      <span>Mode <span id="mode"></span></span>
+      <span id="pending-badge"></span>
+    </div>
+    <div class="right">
+      <button id="reset-btn" style="height:28px;">Reset</button>
+      <span id="sync-dot"></span>
+    </div>
   </div>
 
   <div id="controls">
-    <button onclick="add('wood')">Wood</button>
-    <button onclick="add('wool')">Wool</button>
-    <button onclick="add('brick')">Brick</button>
-    <button onclick="add('grain')">Grain</button>
-    <button onclick="add('ore')">Ore</button>
-    <button onclick="turnIn()">Turn In</button>
-    <button onclick="toggleMode()">Toggle Mode</button>
-    <button onclick="refresh()">Refresh</button>
+    <div id="deck-row-container"></div>
+    <button id="add-card-mobile">Add Card</button>
+  </div>
+
+  <div id="add-modal">
+    <h4>Add Card</h4>
+    <div id="modal-decks"></div>
+    <button onclick="closeModal()">Close</button>
   </div>
 
   <div id="turnin-panel">
-    <strong>Turn-in Queue:</strong>
-    <span><span id="turnin-count">0</span> card(s) awaiting approval</span>
-    <span id="turnin-status"></span>
-    <div id="turnin-list"></div>
-    <div id="turnin-actions" style="display:flex; align-items:center; gap:6px; margin-top:6px;">
-      <button id="cancel-btn" onclick="cancelPending()" style="display:none; background:#fdf1e0; color:#9b3f16; border:1px solid #c0791a;">Cancel Pending</button>
-      <button id="turnin-update-btn" onclick="submitTurnIn(true)" style="display:none; background:#fdf1e0; color:#9b3f16; border:1px solid #c0791a;">Update</button>
-      <div style="flex:1;"></div>
+    <div class="header" onclick="toggleTurninCollapse()" style="cursor:pointer;">
+      <div>
+        <strong>Turn-in Queue:</strong>
+        <span><span id="turnin-count">0</span> card(s) awaiting approval</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px;">
+        <span id="turnin-status"></span>
+        <span id="turnin-chevron" aria-hidden="true">▾</span>
+      </div>
     </div>
-    <div id="turnin-message">
-      <span id="turnin-msg-text"></span>
-      <button onclick="clearTurninMessage()">OK</button>
-    </div>
-    <div id="turnin-log">
-      <strong>Log</strong>
-      <ul id="turnin-log-entries"></ul>
+    <div class="details">
+      <div id="turnin-left">
+        <div id="turnin-list"></div>
+        <div id="turnin-actions" style="display:flex; align-items:center; gap:6px; margin-top:6px;">
+          <button id="cancel-btn" onclick="cancelPending()" style="display:none; background:#fdf1e0; color:#9b3f16; border:1px solid #c0791a;">Cancel Pending</button>
+          <button id="turnin-update-btn" onclick="submitTurnIn(true)" style="display:none; background:#fdf1e0; color:#9b3f16; border:1px solid #c0791a;">Update</button>
+          <div style="flex:1;"></div>
+        </div>
+        <div id="turnin-message">
+          <span id="turnin-msg-text"></span>
+          <button onclick="clearTurninMessage()">OK</button>
+        </div>
+      </div>
+
+      <div id="turnin-right">
+        <div id="turnin-log">
+          <strong>Log</strong>
+          <ul id="turnin-log-entries"></ul>
+        </div>
+      </div>
     </div>
   </div>
 
   <div id="canvas"><div class="label">Canvas</div></div>
   <div id="bottom"><div class="label">Bottom Row</div><div id="bottomRail"></div></div>
+
+  <div id="action-bar">
+    <button onclick="turnIn()">Turn In</button>
+    <button id="cancel-btn-bar" onclick="cancelPending()" style="display:none;">Cancel</button>
+    <button id="update-btn-bar" onclick="submitTurnIn(true)" style="display:none;">Update</button>
+    <button onclick="toggleMode()">Mode</button>
+  </div>
 
   <footer id="footer">
     <span>RemoteBoardGame</span>
@@ -248,7 +305,9 @@
 
   <script>
   const API="/api";
-  const CARD_W=110, CARD_H=160, GAP=10;
+  const CARD_W=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--card-w'))||90;
+  const CARD_H=parseInt(getComputedStyle(document.documentElement).getPropertyValue('--card-h'))||130;
+  const GAP=10;
   const isTouch = window.matchMedia("(pointer: coarse)").matches;
 
   let selected=new Set(), currentMode="fixed";
@@ -261,6 +320,22 @@
   let lastPendingIds=[];
   const updateBtn = document.getElementById("turnin-update-btn");
   const cancelBtn = document.getElementById("cancel-btn");
+  const updateBtnBar = document.getElementById("update-btn-bar");
+  const cancelBtnBar = document.getElementById("cancel-btn-bar");
+  const pendingBadge = document.getElementById("pending-badge");
+  const syncDot = document.getElementById("sync-dot");
+  const deckRowContainer = document.getElementById("deck-row-container");
+  const addCardMobileBtn = document.getElementById("add-card-mobile");
+  const addModal = document.getElementById("add-modal");
+  const modalDecks = document.getElementById("modal-decks");
+  const resetBtn = document.getElementById("reset-btn");
+  let showUpdateHint=false;
+  let lastSignature="";
+  let pollInterval=1000;
+  let lastChangeTs=Date.now();
+  let pollTimer=null;
+  let isDragging=false;
+  let pendingUpdate=false;
   const CONFIG_STR = `
 [Decks]
 Deck_1:Resource Cards
@@ -285,14 +360,13 @@ vp_generic,Victory Point,1 VP,5
   let cardImages = {};
   let thumbImages = {};
 
-async function refresh(){
-  const d = await (await fetch(API + "/state")).json();
+async function refreshFromState(d){
   currentMode = d.mode;
   const pending = d.cards.filter(c => c.pending);
   updatePendingPanel(pending);
   modeEl.textContent = d.mode;
   render(d.cards);
-
+  updatePendingBadge(pending.length);
   checkBackendVersion(d);
 }
 
@@ -345,7 +419,9 @@ async function refresh(){
     el.onclick=e=>{
       if(el.classList.contains("dragging")) return;
       selected.has(card.id)?selected.delete(card.id):selected.add(card.id);
-      refresh();
+      // reflect selection immediately for feedback
+      el.classList.toggle("selected", selected.has(card.id));
+      triggerImmediateRefresh();
     };
 
     let dx=0, dy=0, startX=0, startY=0;
@@ -354,6 +430,7 @@ async function refresh(){
       inertia:isTouch,
       listeners:{
         start(e){
+          isDragging = true;
           el.classList.add("dragging");
           const r = el.getBoundingClientRect();
           startX = r.left;
@@ -368,6 +445,7 @@ async function refresh(){
           el.style.transform=`translate(${dx}px,${dy}px)`;
         },
         end(e){
+          isDragging = false;
           el.classList.remove("dragging");
           el.style.transform="none";
           el.style.position="absolute";
@@ -383,7 +461,7 @@ async function refresh(){
                 ? { id:card.id, x:e.clientX-r.left-CARD_W/2, y:e.clientY-r.top-30 }
                 : { id:card.id, x:null, y:null }
             )
-          }).then(refresh);
+          }).then(triggerImmediateRefresh);
         }
       }
     });
@@ -391,9 +469,9 @@ async function refresh(){
     return el;
   }
 
-  async function add(t){ await fetch(API+"/add_card",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({type:t})}); refresh(); }
+  async function add(t){ await fetch(API+"/add_card",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({type:t})}); triggerImmediateRefresh(); }
   async function turnIn(){ await submitTurnIn(); }
-  async function toggleMode(){ await fetch(API+"/set_mode",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:currentMode==="fixed"?"variable":"fixed"})}); refresh(); }
+  async function toggleMode(){ await fetch(API+"/set_mode",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({mode:currentMode==="fixed"?"variable":"fixed"})}); triggerImmediateRefresh(); }
 
   function updatePendingPanel(pendingCards){
     const panel = document.getElementById("turnin-panel");
@@ -418,6 +496,12 @@ async function refresh(){
     }
     if(cancelBtn){
       cancelBtn.style.display = pendingCards.length ? "inline-block" : "none";
+    }
+    if(updateBtnBar){
+      updateBtnBar.style.display = pendingCards.length ? "inline-block" : "none";
+    }
+    if(cancelBtnBar){
+      cancelBtnBar.style.display = pendingCards.length ? "inline-block" : "none";
     }
     if(listEl){
       const grouped = pendingCards.reduce((acc,c)=>{
@@ -457,7 +541,7 @@ async function refresh(){
     }
     await fetch(API+"/turn_in_cancel",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:pendingIds})});
     logTurnin(`Cancelled ${pendingIds.length} pending card(s).`);
-    refresh();
+    triggerImmediateRefresh();
   }
 
   async function submitTurnIn(forceExisting=false){
@@ -476,7 +560,7 @@ async function refresh(){
     logTurnin(`Submitted ${idsToSend.length} card(s): ${breakdown}`);
     if(updateBtn) updateBtn.style.display = "none";
     selected.clear();
-    refresh();
+    triggerImmediateRefresh();
   }
 
   async function removeOne(type){
@@ -485,7 +569,7 @@ async function refresh(){
     if(!target) return;
     await fetch(API+"/turn_in_cancel",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:[target.id]})});
     logTurnin(`Removed 1 ${type} from pending.`);
-    refresh();
+    triggerImmediateRefresh();
   }
 
   function logTurnin(msg){
@@ -508,6 +592,16 @@ async function refresh(){
     updatePendingPanel([]);
   }
 
+  function toggleTurninCollapse(){
+    const panel = document.getElementById("turnin-panel");
+    if(!panel) return;
+    panel.classList.toggle("collapsed");
+    const chev = document.getElementById("turnin-chevron");
+    if(chev){
+      chev.textContent = panel.classList.contains("collapsed") ? "▸" : "▾";
+    }
+  }
+
   function summarizeCards(cards){
     const grouped = cards.reduce((acc,c)=>{
       acc[c.type] = (acc[c.type]||0)+1;
@@ -518,6 +612,77 @@ async function refresh(){
 
   function getDisplayName(id){
     return (cardMeta[id] && cardMeta[id].name) || id;
+  }
+
+  function updatePendingBadge(count){
+    if(!pendingBadge) return;
+    pendingBadge.textContent = count ? `Pending: ${count}` : '';
+  }
+
+  function computeSignature(state){
+    const parts = [state.mode, state.version || "", state.build_id || ""];
+    const sorted = [...state.cards].sort((a,b)=>a.id-b.id);
+    sorted.forEach(c=>{
+      parts.push([c.id,c.type,c.stack_index,c.x,c.y,c.pending,c.rejected].join("|"));
+    });
+    return parts.join(";");
+  }
+
+  async function fetchState(){
+    try{
+      setSyncStatus("syncing");
+      const res = await fetch(API + "/state");
+      const d = await res.json();
+      setSyncStatus("live");
+      return d;
+    }catch(e){
+      setSyncStatus("error");
+      return null;
+    }
+  }
+
+  function setSyncStatus(state){
+    if(!syncDot) return;
+    syncDot.className = "";
+    if(state==="live") syncDot.classList.add("live");
+    else if(state==="error") syncDot.classList.add("error");
+    else syncDot.classList.add("syncing");
+  }
+
+  async function syncLoop(){
+    const d = await fetchState();
+    if(d){
+      const sig = computeSignature(d);
+      if(sig !== lastSignature){
+        lastSignature = sig;
+        lastChangeTs = Date.now();
+        refreshFromState(d);
+        // reset interval to fast
+        pollInterval = 1000;
+      }else{
+        if(Date.now() - lastChangeTs > 10000){
+          pollInterval = 3000;
+        }
+      }
+    }
+    clearTimeout(pollTimer);
+    pollTimer = setTimeout(syncLoop, pollInterval);
+  }
+
+  function triggerImmediateRefresh(){
+    pollInterval = 1000;
+    clearTimeout(pollTimer);
+    syncLoop();
+  }
+
+  async function resetGame(){
+    const ok = confirm("Reset game? This clears all cards and pending turn-ins.");
+    if(!ok) return;
+    await fetch(API + "/reset", { method:"POST" });
+    selected.clear();
+    setTurninMessage("");
+    if(turninLog) turninLog.innerHTML = "";
+    triggerImmediateRefresh();
   }
 
   function parseConfig(str){
@@ -555,8 +720,9 @@ async function refresh(){
   }
 
   function buildControls(){
-    const controls = document.getElementById("controls");
-    controls.innerHTML = "";
+    if(deckRowContainer) deckRowContainer.innerHTML = "";
+    if(modalDecks) modalDecks.innerHTML = "";
+
     const firstRow = document.createElement("div");
     firstRow.className="deck-row";
     decks.slice(0,2).forEach(deck=>{
@@ -577,10 +743,10 @@ async function refresh(){
       wrapper.appendChild(btns);
       firstRow.appendChild(wrapper);
     });
-    if(firstRow.children.length) controls.appendChild(firstRow);
+    if(firstRow.children.length && deckRowContainer) deckRowContainer.appendChild(firstRow);
 
     const remaining = decks.slice(2);
-    if(remaining.length){
+    if(remaining.length && deckRowContainer){
       const dropdownRow = document.createElement("div");
       dropdownRow.className="deck-row";
       remaining.forEach(deck=>{
@@ -604,18 +770,32 @@ async function refresh(){
         box.appendChild(addBtn);
         dropdownRow.appendChild(box);
       });
-      controls.appendChild(dropdownRow);
+      deckRowContainer.appendChild(dropdownRow);
     }
-    // add Turn In / Toggle / Refresh row
-    const actions = document.createElement("div");
-    actions.style.marginTop = "6px";
-    actions.innerHTML = `
-      <button onclick="turnIn()">Turn In</button>
-      <button onclick="toggleMode()">Toggle Mode</button>
-      <button onclick="refresh()">Refresh</button>
-    `;
-    controls.appendChild(actions);
+
+    // Mobile modal content
+    decks.forEach(deck=>{
+      const wrap = document.createElement("div");
+      wrap.style.marginBottom = "8px";
+      const title = document.createElement("h4");
+      title.textContent = deck.name;
+      wrap.appendChild(title);
+      deck.cards.forEach(card=>{
+        const btn = document.createElement("button");
+        btn.style.display="block";
+        btn.style.width="100%";
+        btn.style.marginBottom="4px";
+        btn.textContent = card.name;
+        btn.title = card.desc || "";
+        btn.onclick = ()=>{ add(card.id); closeModal(); };
+        wrap.appendChild(btn);
+      });
+      if(modalDecks) modalDecks.appendChild(wrap);
+    });
   }
+
+  function openModal(){ if(addModal) addModal.style.display="block"; }
+  function closeModal(){ if(addModal) addModal.style.display="none"; }
 
   // Initialize deck data and controls
   (() => {
@@ -623,9 +803,12 @@ async function refresh(){
     decks = parsed.decks;
     cardMeta = parsed.meta;
     buildControls();
+    if(addCardMobileBtn){ addCardMobileBtn.onclick = openModal; }
+    if(resetBtn){ resetBtn.onclick = resetGame; }
+    lastChangeTs = Date.now();
+    syncLoop();
   })();
 
-  refresh();
   </script>
 
 

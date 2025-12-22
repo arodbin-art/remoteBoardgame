@@ -2,7 +2,6 @@ from flask import Flask, request, jsonify, render_template
 from flask_cors import CORS
 import subprocess
 from datetime import datetime, timezone, timedelta
-from zoneinfo import ZoneInfo
 import os
 
 app = Flask(__name__)
@@ -30,9 +29,10 @@ def build_time():
     # Use the server's local timezone (works without tzdata on Windows); fall back to UTC.
     try:
         local = datetime.now().astimezone()
-        return local.strftime("%Y-%m-%d %H:%M %Z")
+        # Include seconds so a quick restart still changes BUILD_ID.
+        return local.strftime("%Y-%m-%d %H:%M:%S %Z")
     except Exception:
-        return datetime.utcnow().strftime("%Y-%m-%d %H:%M UTC")
+        return datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S UTC")
 
 APP_VERSION = git_version()
 if FORCE_VERSION_BUMP:

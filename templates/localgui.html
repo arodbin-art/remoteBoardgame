@@ -5,26 +5,39 @@
 <title>Remote Catan – Local Turn-In</title>
 <script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
 <style>
-body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:30px; }
-#meta { font-size:12px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; position:sticky; top:0; background:#f5f5f5; z-index:10; }
+:root { --card-w:70px; --card-h:100px; }
+@media (min-width:601px){ :root { --card-w:95px; --card-h:140px; } }
+@media (min-width:1025px){ :root { --card-w:110px; --card-h:160px; } }
+* { box-sizing:border-box; }
+body { font-family:sans-serif; margin:0; background:#f5f5f5; padding-bottom:70px; }
+#meta { font-size:12px; padding:8px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; position:sticky; top:0; background:#fff; z-index:10; border-bottom:1px solid #ddd; }
 #meta .left { display:flex; gap:8px; align-items:center; }
 #meta .right { display:flex; gap:8px; align-items:center; }
-#controls { margin-bottom:8px; }
-#controls button { margin-right:6px; margin-bottom:6px; }
+#sync-dot { width:10px; height:10px; border-radius:50%; background:#aaa; }
+#sync-dot.live { background:green; }
+#sync-dot.syncing { background:gray; }
+#sync-dot.error { background:red; }
+#pending-badge { font-weight:bold; }
+#controls { margin:8px; display:flex; gap:6px; flex-wrap:wrap; }
+#controls button { flex:1; min-width:120px; height:44px; }
 
 #pending-container {
-  display:flex;
-  flex-wrap:wrap;
+  display:grid;
+  grid-template-columns:1fr;
   gap:12px;
   padding:8px;
   min-height:200px;
-  background:#fff;
-  border:1px solid #ccc;
+}
+@media (min-width:601px){
+  #pending-container { grid-template-columns:repeat(2, minmax(0,1fr)); }
+}
+@media (min-width:1025px){
+  #pending-container { grid-template-columns:repeat(3, minmax(0,1fr)); }
 }
 
 .card {
-  width:110px;
-  height:160px;
+  width:100%;
+  height:var(--card-h);
   background:#e5e5e5;
   background-size:cover;
   background-repeat:no-repeat;
@@ -61,28 +74,22 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
   padding:2px 0;
 }
 
-#summary {
-  margin-top:8px;
-  font-size:12px;
-}
-
-.rejected {
-  border:2px solid #c0392b;
-}
-
 .card-status {
   position:absolute;
   top:6px; right:6px;
-  padding:2px 6px;
+  padding:4px 8px;
   font-size:11px;
   font-weight:bold;
   border-radius:4px;
   background:rgba(255,255,255,0.85);
   color:#c0392b;
 }
+.card-status.ok { color:#1b8a3a; }
 
-.card-status.ok {
-  color:#1b8a3a;
+#summary { margin:8px; font-size:12px; }
+
+.rejected {
+  border:2px solid #c0392b;
 }
 
 #footer {
@@ -95,10 +102,11 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
   border-top:1px solid #bbb;
   display:flex;
   justify-content:space-between;
+  z-index:20;
 }
 
 #log {
-  margin-top:10px;
+  margin:8px;
   font-size:12px;
   background:#fff;
   border:1px solid #ccc;
@@ -106,9 +114,25 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
   max-height:180px;
   overflow:auto;
 }
-
 #log ul { padding-left:16px; margin:0; }
 #log li { margin-bottom:4px; }
+
+#action-bar {
+  position:fixed;
+  bottom:22px;
+  left:0; right:0;
+  background:#fff;
+  border-top:1px solid #ccc;
+  padding:6px;
+  display:flex;
+  gap:6px;
+  z-index:15;
+}
+#action-bar button { flex:1; height:44px; }
+@media (min-width:601px){
+  #controls { order:1; }
+  #action-bar { position:static; border:none; padding:0 8px 8px 8px; }
+}
 </style>
 </head>
 
@@ -117,7 +141,11 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     <div class="left">
       Local Turn-In | Mode <span id="mode"></span>
     </div>
-
+    <div class="right">
+      <button id="reset-btn" style="height:28px;">Reset</button>
+      <span id="pending-badge"></span>
+      <div id="sync-dot" class="syncing" title="Sync status"></div>
+    </div>
   </div>
 
   <div id="controls">
@@ -177,7 +205,15 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
   const container = document.getElementById("pending-container");
   const summary = document.getElementById("summary");
   const logEntries = document.getElementById("log-entries");
+  const pendingBadge = document.getElementById("pending-badge");
+  const syncDot = document.getElementById("sync-dot");
+  const resetBtn = document.getElementById("reset-btn");
   let lastPendingSig = "";
+  let lastStateSig = "";
+  let lastChangeTs = Date.now();
+  let pollDelay = 1000;
+  let pollTimer = null;
+  let lastState = null;
   const cardImages = {
     wood: "/static/wood.png",
     brick: "/static/brick.png",
@@ -190,9 +226,11 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     container.innerHTML = "";
     if(!cards.length){
       summary.textContent = "No pending cards.";
+      setPendingBadge(0);
       return;
     }
     summary.textContent = `${cards.length} card(s) pending approval.`;
+    setPendingBadge(cards.length);
     cards.forEach(card=>{
       const el=document.createElement("div");
       el.className="card";
@@ -238,12 +276,32 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     logEntries.scrollTop = logEntries.scrollHeight;
   }
 
-  async function refreshLocal(){
-    const d = await (await fetch(API + "/state")).json();
-    modeEl.textContent = d.mode;
-    checkBackendVersion(d);
-    const pending = d.cards.filter(c=>c.pending);
-    renderPending(pending);
+  function setPendingBadge(count){
+    if(!pendingBadge) return;
+    if(count>0){
+      pendingBadge.textContent = `${count} pending`;
+      pendingBadge.style.display = "inline-block";
+    } else {
+      pendingBadge.textContent = "";
+      pendingBadge.style.display = "none";
+    }
+  }
+
+  function setSyncState(state){
+    if(!syncDot) return;
+    syncDot.classList.remove("live","syncing","error");
+    syncDot.classList.add(state);
+  }
+
+  function stateSignature(state){
+    const cards = [...state.cards].map(c=>({
+      id:c.id, type:c.type, stack_index:c.stack_index,
+      x:c.x, y:c.y, pending:!!c.pending, rejected:!!c.rejected
+    })).sort((a,b)=>a.id-b.id);
+    return JSON.stringify({mode:state.mode, version:state.version||"", build_id:state.build_id||"", cards});
+  }
+
+  function maybeLogPendingChange(pending){
     const sig = JSON.stringify({
       ids: pending.map(c=>c.id).sort(),
       rejected: pending.filter(c=>c.rejected).length
@@ -256,6 +314,57 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     }
   }
 
+  function refreshFromState(state){
+    modeEl.textContent = state.mode;
+    checkBackendVersion(state);
+    const pending = state.cards.filter(c=>c.pending);
+    renderPending(pending);
+    maybeLogPendingChange(pending);
+  }
+
+  function scheduleNext(){
+    clearTimeout(pollTimer);
+    const idleMs = Date.now() - lastChangeTs;
+    pollDelay = idleMs > 10000 ? 3000 : 1000;
+    pollTimer = setTimeout(syncLoop, pollDelay);
+  }
+
+  async function syncLoop(){
+    setSyncState("syncing");
+    try{
+      const res = await fetch(API + "/state");
+      if(!res.ok) throw new Error("bad status");
+      const state = await res.json();
+      const sig = stateSignature(state);
+      if(!lastState || sig !== lastStateSig){
+        lastStateSig = sig;
+        lastState = state;
+        lastChangeTs = Date.now();
+        refreshFromState(state);
+      }
+      setSyncState("live");
+    }catch(err){
+      setSyncState("error");
+    }finally{
+      scheduleNext();
+    }
+  }
+
+  function triggerImmediateRefresh(){
+    lastChangeTs = Date.now();
+    pollDelay = 1000;
+    clearTimeout(pollTimer);
+    syncLoop();
+  }
+
+  async function resetGame(){
+    const ok = confirm("Reset game? This clears all cards and pending turn-ins.");
+    if(!ok) return;
+    await fetch(API + "/reset", { method:"POST" });
+    logEvent("Game reset.");
+    triggerImmediateRefresh();
+  }
+
   async function acceptAll(){
     const d = await (await fetch(API + "/state")).json();
     const pendingIds = d.cards.filter(c=>c.pending).map(c=>c.id);
@@ -264,7 +373,7 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     const breakdown = summarizeCards(pendingCards);
     await fetch(API+"/turn_in_accept",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:pendingIds})});
     logEvent(`Accepted ${pendingIds.length} card(s)${breakdown ? ` (${breakdown})` : ""}`);
-    refreshLocal();
+    triggerImmediateRefresh();
   }
 
   async function rejectAll(){
@@ -275,10 +384,17 @@ body { font-family:sans-serif; margin:10px; background:#f5f5f5; padding-bottom:3
     const breakdown = summarizeCards(pendingCards);
     await fetch(API+"/turn_in_reject",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({ids:pendingIds})});
     logEvent(`Rejected ${pendingIds.length} card(s)${breakdown ? ` (${breakdown})` : ""}`);
-    refreshLocal();
+    triggerImmediateRefresh();
   }
 
-  refreshLocal();
+  // Manual refresh button still available; keeps polling cadence intact.
+  async function refreshLocal(){
+    lastStateSig = "";
+    await syncLoop();
+  }
+
+  if(resetBtn){ resetBtn.onclick = resetGame; }
+  syncLoop();
   </script>
 </body>
 </html>
