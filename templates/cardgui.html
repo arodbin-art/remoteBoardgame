@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <title>Remote Catan – Card Manager</title>
   <script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
+  <script src="/static/deck_config.js"></script>
 
   <style>
   :root { --card-w:70px; --card-h:100px; }
@@ -123,6 +124,25 @@
 
   .selected { outline:3px solid #c0392b; outline-offset:-3px; transform:scale(1.02); }
 
+  .card-desc {
+    position:absolute;
+    left:6px;
+    right:6px;
+    top:28px;
+    bottom:28px;
+    background:rgba(10,10,10,0.88);
+    color:#fff;
+    border-radius:8px;
+    padding:6px 8px;
+    font-size:12px;
+    line-height:1.25;
+    overflow:auto;
+    display:none;
+    z-index:5;
+  }
+
+  .card.show-desc .card-desc { display:block; }
+
   .slot {
     position:absolute;
     top:6px; left:6px;
@@ -201,7 +221,7 @@
   </div>
 
   <div id="turnin-panel">
-    <div class="header" onclick="toggleTurninCollapse()" style="cursor:pointer;">
+    <div class="header" id="turnin-header" onclick="toggleTurninCollapse()" style="cursor:pointer;" role="button" aria-expanded="true" tabindex="0">
       <div>
         <strong>Turn-in Queue:</strong>
         <span><span id="turnin-count">0</span> card(s) awaiting approval</span>
@@ -336,24 +356,10 @@
   let pollTimer=null;
   let isDragging=false;
   let pendingUpdate=false;
-  const CONFIG_STR = `
-[Decks]
-Deck_1:Resource Cards
-wood,Wood,Lumber used for building,1
-brick,Brick,Clay used for roads and settlements,2
-wool,Wool,Sheep wool for fabric,3
-grain,Grain,Wheat for food,4
-ore,Ore,Iron ore for cities and dev cards,5
-
-Deck_2:Development Cards
-knight,Knight,Move the Robber,1
-road_building,Road Building,Place 2 new roads,2
-year_of_plenty,Year of Plenty,Take 2 resources,3
-monopoly,Monopoly,Steal 1 resource type,4
-vp_generic,Victory Point,1 VP,5
-
-
-`;
+  let openDescId=null;
+  const TURNIN_COLLAPSE_KEY = "turninCollapsed";
+  let turninCollapsed = false;
+  const CONFIG_STR = window.RBG_CONFIG_STR || "";
 
   let decks = [];
   let cardMeta = {};
@@ -382,15 +388,25 @@ async function refreshFromState(d){
       const el=buildCard(c);
       bottomRail.appendChild(el);
       const idx=currentMode==="fixed"?c.stack_index:i;
-      el.style.left=20+idx*(CARD_W+GAP)+"px";
-      el.style.top="40px";
+      const left=20+idx*(CARD_W+GAP)+"px";
+      const topPx="40px";
+      el.dataset.zone="bottom";
+      el.dataset.bottomLeft=left;
+      el.dataset.bottomTop=topPx;
+      el.style.left=left;
+      el.style.top=topPx;
     });
 
     top.forEach(c=>{
       const el=buildCard(c);
       canvas.appendChild(el);
-      el.style.left=c.x+"px";
-      el.style.top=c.y+"px";
+      const left=c.x+"px";
+      const topPx=c.y+"px";
+      el.dataset.zone="canvas";
+      el.dataset.canvasLeft=left;
+      el.dataset.canvasTop=topPx;
+      el.style.left=left;
+      el.style.top=topPx;
     });
   }
 
@@ -415,16 +431,89 @@ async function refreshFromState(d){
     el.appendChild(label);
 
     if(selected.has(card.id)) el.classList.add("selected");
+    if(openDescId===card.id) el.classList.add("show-desc");
 
-    el.onclick=e=>{
-      if(el.classList.contains("dragging")) return;
-      selected.has(card.id)?selected.delete(card.id):selected.add(card.id);
-      // reflect selection immediately for feedback
-      el.classList.toggle("selected", selected.has(card.id));
-      triggerImmediateRefresh();
+    const descText = getDescription(card.type);
+    if(descText){
+      const desc=document.createElement("div");
+      desc.className="card-desc";
+      desc.textContent = descText;
+      el.appendChild(desc);
+    }
+
+    const setSelectedState = (isSelected, refresh=false)=>{
+      if(isSelected) selected.add(card.id);
+      else selected.delete(card.id);
+      el.classList.toggle("selected", isSelected);
+      if(refresh) triggerImmediateRefresh();
     };
 
+    const toggleSelection = ()=>{
+      setSelectedState(!selected.has(card.id), true);
+    };
+
+    const toggleDesc = ()=>{
+      if(!descText) return;
+      const isOpen = openDescId===card.id;
+      openDescId = isOpen ? null : card.id;
+      document.querySelectorAll(".card.show-desc").forEach(n=>n.classList.remove("show-desc"));
+      if(!isOpen) el.classList.add("show-desc");
+    };
+
+    let baseSelected=null;
+    let baseSelectedTs=0;
+    el.addEventListener("pointerdown", ()=>{
+      if(el.classList.contains("dragging") || isDragging) return;
+      const now = Date.now();
+      if(baseSelected==null || now - baseSelectedTs > 500){
+        baseSelected = selected.has(card.id);
+        baseSelectedTs = now;
+      }
+    });
+
+    if(isTouch){
+      // Double-tap (touch) to show description, single tap toggles selection.
+      let clickTimer=null;
+      let lastTapTs = 0;
+      el.addEventListener("pointerup", (e)=>{
+        if(el.classList.contains("dragging") || isDragging) return;
+        const now = Date.now();
+        const dt = now - lastTapTs;
+        lastTapTs = now;
+
+        if(dt > 0 && dt < 320){
+          if(clickTimer){ clearTimeout(clickTimer); clickTimer=null; }
+          if(baseSelected!=null) setSelectedState(baseSelected, false);
+          toggleDesc();
+          return;
+        }
+
+        if(clickTimer) clearTimeout(clickTimer);
+        clickTimer = setTimeout(()=>{
+          clickTimer=null;
+          toggleSelection();
+        }, 260);
+      });
+    }else{
+      let clickTimer=null;
+      el.addEventListener("click", (e)=>{
+        if(el.classList.contains("dragging")) return;
+        if(clickTimer) clearTimeout(clickTimer);
+        clickTimer = setTimeout(()=>{
+          clickTimer=null;
+          toggleSelection();
+        }, 220);
+      });
+      el.addEventListener("dblclick", (e)=>{
+        if(el.classList.contains("dragging")) return;
+        if(clickTimer){ clearTimeout(clickTimer); clickTimer=null; }
+        if(baseSelected!=null) setSelectedState(baseSelected, false);
+        toggleDesc();
+      });
+    }
+
     let dx=0, dy=0, startX=0, startY=0;
+    let originZone=null, originLeft="", originTop="", originBottomLeft="", originBottomTop="";
 
     interact(el).draggable({
       inertia:isTouch,
@@ -432,6 +521,11 @@ async function refreshFromState(d){
         start(e){
           isDragging = true;
           el.classList.add("dragging");
+          originZone = el.dataset.zone || (el.parentElement===bottomRail ? "bottom" : "canvas");
+          originLeft = el.style.left || "";
+          originTop = el.style.top || "";
+          originBottomLeft = el.dataset.bottomLeft || "";
+          originBottomTop = el.dataset.bottomTop || "";
           const r = el.getBoundingClientRect();
           startX = r.left;
           startY = r.top;
@@ -448,19 +542,49 @@ async function refreshFromState(d){
           isDragging = false;
           el.classList.remove("dragging");
           el.style.transform="none";
-          el.style.position="absolute";
 
+          const clientX = typeof e.clientX === "number" ? e.clientX : (e.client && typeof e.client.x==="number" ? e.client.x : null);
+          const clientY = typeof e.clientY === "number" ? e.clientY : (e.client && typeof e.client.y==="number" ? e.client.y : null);
           const r=canvas.getBoundingClientRect();
-          const inside=e.clientX>r.left&&e.clientX<r.right&&e.clientY>r.top&&e.clientY<r.bottom;
+          const inside=clientX!=null && clientY!=null && clientX>r.left&&clientX<r.right&&clientY>r.top&&clientY<r.bottom;
+
+          let payload;
+          if(inside){
+            const x = clientX - r.left - CARD_W/2;
+            const y = clientY - r.top - 30;
+            payload = { id:card.id, x, y };
+
+            if(el.parentElement !== canvas) canvas.appendChild(el);
+            el.dataset.zone="canvas";
+            el.style.position="absolute";
+            el.style.left = x+"px";
+            el.style.top = y+"px";
+            el.dataset.canvasLeft = el.style.left;
+            el.dataset.canvasTop = el.style.top;
+          }else{
+            payload = { id:card.id, x:null, y:null };
+
+            if(el.parentElement !== bottomRail) bottomRail.appendChild(el);
+            el.dataset.zone="bottom";
+            el.style.position="absolute";
+
+            let snapLeft = (originZone==="bottom" ? originLeft : "") || originBottomLeft || el.dataset.bottomLeft || "";
+            let snapTop  = (originZone==="bottom" ? originTop  : "") || originBottomTop  || el.dataset.bottomTop  || "";
+            if(!snapLeft || !snapTop){
+              const idx = currentMode==="fixed" ? card.stack_index : card.stack_index;
+              snapLeft = (20 + idx*(CARD_W+GAP)) + "px";
+              snapTop = "40px";
+            }
+            el.dataset.bottomLeft = snapLeft;
+            el.dataset.bottomTop = snapTop;
+            el.style.left = snapLeft;
+            el.style.top = snapTop;
+          }
 
           fetch(API+"/update_position",{
             method:"POST",
             headers:{ "Content-Type":"application/json" },
-            body:JSON.stringify(
-              inside
-                ? { id:card.id, x:e.clientX-r.left-CARD_W/2, y:e.clientY-r.top-30 }
-                : { id:card.id, x:null, y:null }
-            )
+            body:JSON.stringify(payload)
           }).then(triggerImmediateRefresh);
         }
       }
@@ -487,6 +611,7 @@ async function refreshFromState(d){
       return;
     }
     panel.style.display = "flex";
+    applyTurninCollapseState();
     countEl.textContent = pendingCards.length;
     const anyRejected = pendingCards.some(c => c.rejected);
     statusEl.textContent = pendingCards.length ? (anyRejected ? "REVIEW (REJECTED)" : "PENDING") : "No pending cards";
@@ -511,11 +636,12 @@ async function refreshFromState(d){
         return acc;
       },{});
       listEl.innerHTML = Object.entries(grouped).map(([type,count])=>{
+        const name = getDisplayName(type);
         const thumb = thumbImages[type] || `/static/thumb_${type}.png`;
         const rejectedText = count.rejected ? ` (rejected ${count.rejected})` : "";
         return `<div style="display:flex;align-items:center;gap:6px;">`+
-                `<img src="${thumb}" alt="${type}" width="30" height="47" style="border:1px solid #ccc;">`+
-                `<span>${type} x ${count.count}${rejectedText}</span>`+
+                `<img src="${thumb}" alt="${name}" width="30" height="47" style="border:1px solid #ccc;">`+
+                `<span>${name} x ${count.count}${rejectedText}</span>`+
                 `<button onclick="removeOne('${type}')" style="margin-left:6px; background:none; color:#9b3f16; border:1px solid #c0791a; padding:2px 6px;">-1</button>`+
                 `</div>`;
       }).join("");
@@ -593,13 +719,19 @@ async function refreshFromState(d){
   }
 
   function toggleTurninCollapse(){
+    turninCollapsed = !turninCollapsed;
+    try{ localStorage.setItem(TURNIN_COLLAPSE_KEY, turninCollapsed ? "1" : "0"); }catch(e){}
+    applyTurninCollapseState();
+  }
+
+  function applyTurninCollapseState(){
     const panel = document.getElementById("turnin-panel");
     if(!panel) return;
-    panel.classList.toggle("collapsed");
+    panel.classList.toggle("collapsed", !!turninCollapsed);
     const chev = document.getElementById("turnin-chevron");
-    if(chev){
-      chev.textContent = panel.classList.contains("collapsed") ? "▸" : "▾";
-    }
+    if(chev) chev.textContent = turninCollapsed ? "▸" : "▾";
+    const header = document.getElementById("turnin-header");
+    if(header) header.setAttribute("aria-expanded", turninCollapsed ? "false" : "true");
   }
 
   function summarizeCards(cards){
@@ -612,6 +744,10 @@ async function refreshFromState(d){
 
   function getDisplayName(id){
     return (cardMeta[id] && cardMeta[id].name) || id;
+  }
+
+  function getDescription(id){
+    return (cardMeta[id] && (cardMeta[id].desc || "").trim()) || "";
   }
 
   function updatePendingBadge(count){
@@ -797,8 +933,29 @@ async function refreshFromState(d){
   function openModal(){ if(addModal) addModal.style.display="block"; }
   function closeModal(){ if(addModal) addModal.style.display="none"; }
 
+  document.addEventListener("click",(e)=>{
+    const card = e.target && e.target.closest ? e.target.closest(".card") : null;
+    if(card) return;
+    if(openDescId==null) return;
+    openDescId = null;
+    document.querySelectorAll(".card.show-desc").forEach(n=>n.classList.remove("show-desc"));
+  });
+
   // Initialize deck data and controls
   (() => {
+    try{ turninCollapsed = localStorage.getItem(TURNIN_COLLAPSE_KEY) === "1"; }catch(e){}
+    applyTurninCollapseState();
+
+    const turninHeader = document.getElementById("turnin-header");
+    if(turninHeader){
+      turninHeader.addEventListener("keydown",(e)=>{
+        if(e.key==="Enter" || e.key===" "){
+          e.preventDefault();
+          toggleTurninCollapse();
+        }
+      });
+    }
+
     const parsed = parseConfig(CONFIG_STR);
     decks = parsed.decks;
     cardMeta = parsed.meta;

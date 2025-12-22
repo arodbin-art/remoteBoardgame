@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Remote Catan – Local Turn-In</title>
 <script src="https://cdn.jsdelivr.net/npm/interactjs/dist/interact.min.js"></script>
+<script src="/static/deck_config.js"></script>
 <style>
 :root { --card-w:70px; --card-h:100px; }
 @media (min-width:601px){ :root { --card-w:95px; --card-h:140px; } }
@@ -214,13 +215,35 @@ body { font-family:sans-serif; margin:0; background:#f5f5f5; padding-bottom:70px
   let pollDelay = 1000;
   let pollTimer = null;
   let lastState = null;
-  const cardImages = {
-    wood: "/static/wood.png",
-    brick: "/static/brick.png",
-    grain: "/static/grain.png",
-    wool: "/static/wool.png",
-    ore: "/static/ore.png"
-  };
+  let cardMeta = {};
+  let cardImages = {};
+
+  function loadSharedConfig(){
+    const str = window.RBG_CONFIG_STR || "";
+    const lines = str.split(/\r?\n/).map(l=>l.trim()).filter(l=>l && !l.startsWith("#"));
+    let inDecks = false;
+    const meta = {};
+    const images = {};
+    lines.forEach(line=>{
+      if(line.toLowerCase()==="[decks]"){ inDecks = true; return; }
+      if(!inDecks) return;
+      if(line.startsWith("Deck_")) return;
+      const [id,name,desc] = line.split(",").map(p=>p.trim());
+      if(!id) return;
+      meta[id] = { name: name || id, desc: desc || "" };
+      images[id] = `/static/${id}.png`;
+    });
+    cardMeta = meta;
+    cardImages = images;
+  }
+
+  function getDisplayName(id){
+    return (cardMeta[id] && cardMeta[id].name) || id;
+  }
+
+  function getCardImage(id){
+    return cardImages[id] || `/static/${id}.png`;
+  }
 
   function renderPending(cards){
     container.innerHTML = "";
@@ -235,10 +258,8 @@ body { font-family:sans-serif; margin:0; background:#f5f5f5; padding-bottom:70px
       const el=document.createElement("div");
       el.className="card";
       if(card.rejected) el.classList.add("rejected");
-      const img = cardImages[card.type];
-      if(img){
-        el.style.backgroundImage = `url('${img}')`;
-      }
+      const img = getCardImage(card.type);
+      el.style.backgroundImage = `url('${img}')`;
 
       const s=document.createElement("div");
       s.className="slot";
@@ -247,7 +268,7 @@ body { font-family:sans-serif; margin:0; background:#f5f5f5; padding-bottom:70px
 
       const label=document.createElement("div");
       label.className="card-label";
-      label.textContent=card.type;
+      label.textContent=getDisplayName(card.type);
       el.appendChild(label);
 
       const status=document.createElement("div");
@@ -264,7 +285,7 @@ body { font-family:sans-serif; margin:0; background:#f5f5f5; padding-bottom:70px
       acc[c.type] = (acc[c.type]||0)+1;
       return acc;
     },{});
-    return Object.entries(grouped).map(([t,c])=>`${t} x ${c}`).join(", ");
+    return Object.entries(grouped).map(([t,c])=>`${getDisplayName(t)} x ${c}`).join(", ");
   }
 
   function logEvent(msg){
@@ -393,6 +414,7 @@ body { font-family:sans-serif; margin:0; background:#f5f5f5; padding-bottom:70px
     await syncLoop();
   }
 
+  loadSharedConfig();
   if(resetBtn){ resetBtn.onclick = resetGame; }
   syncLoop();
   </script>
