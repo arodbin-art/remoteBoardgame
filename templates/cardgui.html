@@ -109,6 +109,30 @@
   #turnin-log ul { margin:4px 0 0 14px; padding:0; }
   #turnin-log li { margin-bottom:2px; }
 
+  .deck {
+    border:1px solid #ccc;
+    padding:6px;
+    margin-bottom:6px;
+    background:#fafafa;
+  }
+  .deck h4 { margin:0 0 6px 0; font-size:12px; }
+  .deck .buttons { display:flex; flex-wrap:wrap; gap:6px; }
+  .deck-row { display:flex; gap:8px; align-items:stretch; }
+  .deck-row > .deck { flex:1; min-width:0; }
+
+  .deck-dropdown {
+    border:1px solid #ccc;
+    padding:6px;
+    margin-top:6px;
+    background:#fafafa;
+    display:flex;
+    flex-direction:column;
+    gap:4px;
+    flex:1;
+  }
+  .deck-dropdown h4 { margin:0; font-size:12px; }
+  .deck-dropdown select { width:100%; }
+
   #footer {
     position:fixed;
     bottom:0; left:0; right:0;
@@ -237,30 +261,35 @@
   let lastPendingIds=[];
   const updateBtn = document.getElementById("turnin-update-btn");
   const cancelBtn = document.getElementById("cancel-btn");
-  const cardImages = {
-    wood: "/static/wood.png",
-    brick: "/static/brick.png",
-    grain: "/static/grain.png",
-    wheat: "/static/grain.png",
-    wool: "/static/wool.png",
-    sheep: "/static/wool.png",
-    ore: "/static/ore.png"
-  };
-  const thumbImages = {
-    wood: "/static/thumb_wood.png",
-    brick: "/static/thumb_brick.png",
-    grain: "/static/thumb_grain.png",
-    wheat: "/static/thumb_grain.png",
-    wool: "/static/thumb_wool.png",
-    sheep: "/static/thumb_wool.png",
-    ore: "/static/thumb_ore.png"
-  };
+  const CONFIG_STR = `
+[Decks]
+Deck_1:Resource Cards
+wood,Wood,Lumber used for building,1
+brick,Brick,Clay used for roads and settlements,2
+wool,Wool,Sheep wool for fabric,3
+grain,Grain,Wheat for food,4
+ore,Ore,Iron ore for cities and dev cards,5
 
-  async function refresh(){
-    const d = await (await fetch(API + "/state")).json();
-    currentMode = d.mode;
-    const pending = d.cards.filter(c => c.pending);
-    updatePendingPanel(pending);
+Deck_2:Development Cards
+knight,Knight,Move the Robber,1
+road_building,Road Building,Place 2 new roads,2
+year_of_plenty,Year of Plenty,Take 2 resources,3
+monopoly,Monopoly,Steal 1 resource type,4
+vp_generic,Victory Point,1 VP,5
+
+
+`;
+
+  let decks = [];
+  let cardMeta = {};
+  let cardImages = {};
+  let thumbImages = {};
+
+async function refresh(){
+  const d = await (await fetch(API + "/state")).json();
+  currentMode = d.mode;
+  const pending = d.cards.filter(c => c.pending);
+  updatePendingPanel(pending);
   modeEl.textContent = d.mode;
   render(d.cards);
 
@@ -308,7 +337,7 @@
 
     const label=document.createElement("div");
     label.className="card-label";
-    label.textContent=card.type;
+    label.textContent=getDisplayName(card.type);
     el.appendChild(label);
 
     if(selected.has(card.id)) el.classList.add("selected");
@@ -484,8 +513,117 @@
       acc[c.type] = (acc[c.type]||0)+1;
       return acc;
     },{});
-    return Object.entries(grouped).map(([t,c])=>`${t} x ${c}`).join(", ");
+    return Object.entries(grouped).map(([t,c])=>`${getDisplayName(t)} x ${c}`).join(", ");
   }
+
+  function getDisplayName(id){
+    return (cardMeta[id] && cardMeta[id].name) || id;
+  }
+
+  function parseConfig(str){
+    const lines = str.split(/\r?\n/).map(l=>l.trim()).filter(l=>l && !l.startsWith("#"));
+    let inDecks = false;
+    const decks = [];
+    const meta = {};
+    let currentDeck = null;
+    lines.forEach(line=>{
+      if(line.toLowerCase()==="[decks]"){ inDecks = true; return; }
+      if(!inDecks) return;
+      if(line.startsWith("Deck_")){
+        const parts=line.split(":");
+        currentDeck = { id: parts[0], name: parts[1]||parts[0], cards:[] };
+        decks.push(currentDeck);
+      } else if(currentDeck){
+        const [id,name,desc,order] = line.split(",").map(p=>p.trim());
+        const ord = order ? parseFloat(order) : null;
+        const entry = { id, name, desc, order: ord };
+        currentDeck.cards.push(entry);
+        meta[id] = { name, desc };
+        cardImages[id] = `/static/${id}.png`;
+        thumbImages[id] = `/static/thumb_${id}.png`;
+      }
+    });
+    decks.forEach(d=>{
+      d.cards.sort((a,b)=>{
+        if(a.order!=null && b.order!=null) return a.order - b.order;
+        if(a.order!=null) return -1;
+        if(b.order!=null) return 1;
+        return a.name.localeCompare(b.name);
+      });
+    });
+    return { decks, meta };
+  }
+
+  function buildControls(){
+    const controls = document.getElementById("controls");
+    controls.innerHTML = "";
+    const firstRow = document.createElement("div");
+    firstRow.className="deck-row";
+    decks.slice(0,2).forEach(deck=>{
+      const wrapper = document.createElement("div");
+      wrapper.className="deck";
+      const title = document.createElement("h4");
+      title.textContent = deck.name;
+      wrapper.appendChild(title);
+      const btns = document.createElement("div");
+      btns.className="buttons";
+      deck.cards.forEach(card=>{
+        const btn = document.createElement("button");
+        btn.textContent = card.name;
+        btn.title = card.desc || "";
+        btn.onclick = ()=>add(card.id);
+        btns.appendChild(btn);
+      });
+      wrapper.appendChild(btns);
+      firstRow.appendChild(wrapper);
+    });
+    if(firstRow.children.length) controls.appendChild(firstRow);
+
+    const remaining = decks.slice(2);
+    if(remaining.length){
+      const dropdownRow = document.createElement("div");
+      dropdownRow.className="deck-row";
+      remaining.forEach(deck=>{
+        const box = document.createElement("div");
+        box.className="deck-dropdown";
+        const title = document.createElement("h4");
+        title.textContent = deck.name;
+        box.appendChild(title);
+        const select = document.createElement("select");
+        deck.cards.forEach(card=>{
+          const opt = document.createElement("option");
+          opt.value = card.id;
+          opt.textContent = card.name;
+          opt.title = card.desc || "";
+          select.appendChild(opt);
+        });
+        box.appendChild(select);
+        const addBtn = document.createElement("button");
+        addBtn.textContent = "Add";
+        addBtn.onclick = ()=>add(select.value);
+        box.appendChild(addBtn);
+        dropdownRow.appendChild(box);
+      });
+      controls.appendChild(dropdownRow);
+    }
+    // add Turn In / Toggle / Refresh row
+    const actions = document.createElement("div");
+    actions.style.marginTop = "6px";
+    actions.innerHTML = `
+      <button onclick="turnIn()">Turn In</button>
+      <button onclick="toggleMode()">Toggle Mode</button>
+      <button onclick="refresh()">Refresh</button>
+    `;
+    controls.appendChild(actions);
+  }
+
+  // Initialize deck data and controls
+  (() => {
+    const parsed = parseConfig(CONFIG_STR);
+    decks = parsed.decks;
+    cardMeta = parsed.meta;
+    buildControls();
+  })();
 
   refresh();
   </script>
