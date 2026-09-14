@@ -1,0 +1,11 @@
+services:
+  allenhouse2b:
+    container_name: allenhouse2b
+    build:
+      context: .
+      dockerfile: Dockerfile
+    env_file:
+      - .env.nas
+    ports:
+      - "127.0.0.1:26000:26000"
+    restart: unless-stopped
